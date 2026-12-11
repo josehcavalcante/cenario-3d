@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cenário Escritório 3D</title>
+<style>
+  :root {
+    --bg: #15130f; --panel: rgba(24, 22, 19, .88); --line: rgba(255,255,255,.10);
+    --text: #ece6dc; --muted: #a59d90; --accent: #f0a85a; --accent-ink: #1b140c;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+  #cena { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #painel { position: fixed; top: 12px; left: 12px; width: 300px; max-height: calc(100% - 24px); overflow: auto;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
+    backdrop-filter: blur(6px); }
+  h1 { font-size: 14px; margin: 0 0 2px; }
+  .cabecalho { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  #minimizar { width: 26px; height: 26px; padding: 0; line-height: 1; font-size: 16px; flex: none; }
+  #painel.minimizado { width: auto; padding: 8px 10px; }
+  #painel.minimizado > :not(.cabecalho) { display: none; }
+  #painel.minimizado h1 { margin: 0; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 14px 0 6px; }
+  p.dica { margin: 0; color: var(--muted); font-size: 12px; }
+  label { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
+  select, input[type=number] { background: #0f0e0c; color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 4px 6px; font: inherit; }
+  select { width: 100%; }
+  input[type=number] { width: 80px; }
+  .linha { display: flex; gap: 6px; flex-wrap: wrap; }
+  button { background: #2a2622; color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+    padding: 5px 9px; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.ativo, button.primario { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .arquivo { display: block; border: 1px dashed rgba(240,168,90,.5); border-radius: 8px; padding: 10px;
+    text-align: center; cursor: pointer; color: var(--accent); margin-top: 6px; }
+  .arquivo input { display: none; }
+  ul#lista { list-style: none; margin: 0; padding: 0; }
+  ul#lista li { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 4px 6px;
+    border-radius: 6px; cursor: pointer; }
+  ul#lista li:hover { background: rgba(255,255,255,.05); }
+  ul#lista li.sel { background: rgba(240,168,90,.18); }
+  ul#lista li small { color: var(--muted); }
+  #sel[hidden] { display: none; }
+  #status { margin-top: 10px; color: var(--muted); font-size: 12px; min-height: 1.4em; }
+  #drop { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(240,168,90,.12); border: 3px dashed var(--accent); font-size: 20px; color: var(--accent);
+    pointer-events: none; }
+  #drop.on { display: flex; }
+  kbd { background: #0f0e0c; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font-size: 11px; }
+  @media (max-width: 640px) {
+    #painel { top: auto; bottom: 8px; left: 8px; right: 8px; width: auto; max-height: 45%; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.163.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.163.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="cena"></canvas>
+
+<aside id="painel">
+  <div class="cabecalho">
+    <h1>Cenário do escritório</h1>
+    <button id="minimizar" type="button" aria-expanded="true" aria-controls="painel" title="Minimizar painel">–</button>
+  </div>
+  <p class="dica">Arraste arquivos <b>.glb</b> para a tela ou use o botão abaixo.</p>
+
+  <h2>Adicionar modelo</h2>
+  <label>Posicionar em
+  </label>
+  <select id="slot">
+    <option value="monitor">Monitor</option>
+    <option value="teclado">Teclado</option>
+    <option value="mouse">Mouse</option>
+    <option value="notebook">Notebook</option>
+    <option value="cadeira">Cadeira</option>
+    <option value="gabinete">Gabinete</option>
+    <option value="livre">Livre (centro da mesa)</option>
+  </select>
+  <label><input type="checkbox" id="autoescala" checked> Ajustar ao tamanho típico do lugar</label>
+  <label class="arquivo">Escolher .glb…<input type="file" id="arquivo" accept=".glb" multiple></label>
+
+  <h2>Modelos na cena</h2>
+  <ul id="lista"></ul>
+  <p class="dica" id="vazio">Nenhum modelo ainda.</p>
+
+  <div id="sel" hidden>
+    <h2>Selecionado</h2>
+    <div><b id="selNome"></b></div>
+    <div class="dica" id="selDim"></div>
+    <div class="linha" style="margin-top:6px">
+      <button id="modoT" class="ativo" title="W">Mover</button>
+      <button id="modoR" title="E">Girar</button>
+      <button id="modoS" title="R">Escala</button>
+    </div>
+    <label>Escala <input type="number" id="escala" step="0.05" min="0.01"></label>
+    <label>Giro Y (°) <input type="number" id="rotY" step="5"></label>
+    <div class="linha">
+      <button id="apoiar" title="Encosta a base na superfície abaixo">Apoiar na superfície</button>
+      <button id="remover" title="Delete">Remover</button>
+    </div>
+  </div>
+
+  <h2>Cena</h2>
+  <label><input type="checkbox" id="marcadores" checked> Mostrar marcadores dos lugares</label>
+  <div class="linha">
+    <button id="camFoto">Câmera da foto</button>
+    <button id="exportGlb" class="primario">Exportar .glb</button>
+    <button id="exportJson">Salvar posições</button>
+  </div>
+  <p class="dica" style="margin-top:8px">
+    <kbd>W</kbd> mover · <kbd>E</kbd> girar · <kbd>R</kbd> escala · <kbd>Del</kbd> remover · <kbd>Esc</kbd> soltar
+  </p>
+  <div id="status"></div>
+</aside>
+
+<div id="drop">Solte o .glb aqui</div>
+
+<script>
+  // Minimizar/restaurar o painel; o estado fica salvo neste navegador.
+  (() => {
+    const painel = document.getElementById('painel');
+    const botao = document.getElementById('minimizar');
+    const aplicar = (min) => {
+      painel.classList.toggle('minimizado', min);
+      botao.textContent = min ? '+' : '–';
+      botao.title = min ? 'Expandir painel' : 'Minimizar painel';
+      botao.setAttribute('aria-expanded', String(!min));
+    };
+    let inicial = false;
+    try { inicial = localStorage.getItem('cenario3d.painelMinimizado') === '1'; } catch (e) {}
+    aplicar(inicial);
+    botao.addEventListener('click', () => {
+      const min = !painel.classList.contains('minimizado');
+      aplicar(min);
+      try { localStorage.setItem('cenario3d.painelMinimizado', min ? '1' : '0'); } catch (e) {}
+    });
+  })();
+</script>
+<script type="module">
+  // Sempre a versão atual do script (o servidor local não manda cabeçalhos de cache,
+  // e o navegador podia continuar usando um cena.js antigo depois de uma alteração).
+  import('./cena.js?v=' + Date.now());
+</script>
+</body>
+</html>

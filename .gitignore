@@ -1,0 +1,14 @@
+# Sistema e editores
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/
+
+# Backups do Blender
+*.blend1
+*.blend2
+
+# Exportações geradas pela página (botões "Exportar .glb" e "Salvar posições")
+escritorio.glb
+posicoes.json
