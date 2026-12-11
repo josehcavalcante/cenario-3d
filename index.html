@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cenário Escritório 3D</title>
+<link rel="icon" href="data:,">
 <style>
   :root {
     --bg: #15130f; --panel: rgba(24, 22, 19, .88); --line: rgba(255,255,255,.10);
@@ -13,7 +14,9 @@
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
     font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
   #cena { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-  #painel { position: fixed; top: 12px; left: 12px; width: 300px; max-height: calc(100% - 24px); overflow: auto;
+  /* --rodape-h: altura do rodapé dos slides (atualizada por script), para o painel não ficar por baixo dele */
+  #painel { position: fixed; top: 12px; left: 12px; width: 300px; overflow: auto;
+    max-height: calc(100% - 36px - var(--rodape-h, 0px));
     background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
     backdrop-filter: blur(6px); }
   h1 { font-size: 14px; margin: 0 0 2px; }
@@ -44,6 +47,39 @@
   ul#lista li.sel { background: rgba(240,168,90,.18); }
   ul#lista li small { color: var(--muted); }
   #sel[hidden] { display: none; }
+  button:disabled { opacity: .4; cursor: default; border-color: var(--line); }
+
+  /* Rodapé com os controles dos slides da tela do monitor */
+  #rodape { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%);
+    width: min(900px, calc(100% - 24px)); background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 8px 10px; backdrop-filter: blur(6px); }
+  #rodape.minimizado { width: auto; padding: 6px; }
+  #rodape.minimizado .so-expandido { display: none; }
+  .rodape-barra { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .rodape-barra label { margin: 0; white-space: nowrap; }
+  .rodape-barra select { width: auto; }
+  [hidden] { display: none !important; }
+  #slideAnt, #slideProx { min-width: 34px; }
+  .separador { width: 1px; height: 20px; background: var(--line); }
+  .arquivo-inline { border: 1px dashed rgba(240,168,90,.5); border-radius: 6px; padding: 4px 9px;
+    color: var(--accent); cursor: pointer; }
+  .arquivo-inline input { display: none; }
+  /* Botão de minimizar fixo no canto; a barra deixa espaço para ele */
+  .rodape-barra { padding-right: 34px; }
+  .botao-min { position: absolute; top: 8px; right: 10px; width: 26px; height: 26px; padding: 0;
+    line-height: 1; font-size: 16px; }
+  #rodape.minimizado .rodape-barra { padding-right: 0; }
+  #rodape.minimizado .botao-min { position: static; }
+  .rodape-info { display: flex; gap: 8px; align-items: baseline; margin-top: 6px; }
+  .rodape-titulo { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  ul#slideLista { list-style: none; margin: 6px 0 0; padding: 0 0 4px; display: flex; gap: 6px; overflow-x: auto; }
+  ul#slideLista:empty { display: none; }
+  ul#slideLista li { position: relative; flex: 0 0 104px; border: 2px solid transparent; border-radius: 6px;
+    overflow: hidden; cursor: pointer; background: #0f0e0c; }
+  ul#slideLista li.atual { border-color: var(--accent); }
+  ul#slideLista img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; pointer-events: none; }
+  ul#slideLista li button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; padding: 0;
+    line-height: 1; font-size: 12px; border-radius: 4px; background: rgba(0,0,0,.65); }
   #status { margin-top: 10px; color: var(--muted); font-size: 12px; min-height: 1.4em; }
   #drop { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
     background: rgba(240,168,90,.12); border: 3px dashed var(--accent); font-size: 20px; color: var(--accent);
@@ -51,7 +87,9 @@
   #drop.on { display: flex; }
   kbd { background: #0f0e0c; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font-size: 11px; }
   @media (max-width: 640px) {
-    #painel { top: auto; bottom: 8px; left: 8px; right: 8px; width: auto; max-height: 45%; }
+    #painel { top: 8px; left: 8px; right: 8px; width: auto; max-height: min(45%, calc(100% - 28px - var(--rodape-h, 0px))); }
+    #rodape { bottom: 8px; width: calc(100% - 16px); }
+    #rodape.minimizado { width: auto; }
   }
 </style>
 <script type="importmap">
@@ -120,27 +158,62 @@
   <div id="status"></div>
 </aside>
 
-<div id="drop">Solte o .glb aqui</div>
+<footer id="rodape" aria-label="Slides da tela do monitor">
+  <div class="rodape-barra">
+    <button id="slideAnt" type="button" title="Slide anterior (←)">⏴</button>
+    <button id="slideProx" type="button" title="Próximo slide (→)">⏵</button>
+    <span id="slideCont" class="dica so-expandido"></span>
+    <span class="separador so-expandido" aria-hidden="true"></span>
+    <label class="so-expandido"><input type="checkbox" id="slidePreencher"> Preencher a tela</label>
+    <label class="arquivo-inline so-expandido" title="Adicionar imagens aos slides">+ Imagens<input type="file" id="slideArquivo" accept="image/*" multiple></label>
+    <label id="notebookModoWrap" class="so-expandido" hidden>Notebook
+      <select id="notebookModo" title="O que a tela do notebook mostra">
+        <option value="acompanhar">Acompanhar o monitor</option>
+        <option value="inicial">Parado no 1º slide</option>
+        <option value="original">Tela original</option>
+      </select>
+    </label>
+    <button id="slideRestaurar" type="button" class="so-expandido" title="Volta a imagem original das telas">Restaurar tela</button>
+    <button id="minimizarRodape" type="button" class="botao-min" aria-expanded="true" aria-controls="rodape" title="Minimizar controles dos slides">–</button>
+  </div>
+  <div class="rodape-info so-expandido">
+    <span class="rodape-titulo">Tela do monitor</span>
+    <span class="dica" id="telaStatus"></span>
+  </div>
+  <ul id="slideLista" class="so-expandido"></ul>
+</footer>
+
+<div id="drop">Solte o .glb (modelo) ou imagens (slides) aqui</div>
 
 <script>
-  // Minimizar/restaurar o painel; o estado fica salvo neste navegador.
-  (() => {
-    const painel = document.getElementById('painel');
-    const botao = document.getElementById('minimizar');
+  // Minimizar/restaurar o painel e o rodapé dos slides; o estado fica salvo neste navegador.
+  function minimizavel(caixaId, botaoId, chave, nome) {
+    const caixa = document.getElementById(caixaId);
+    const botao = document.getElementById(botaoId);
     const aplicar = (min) => {
-      painel.classList.toggle('minimizado', min);
+      caixa.classList.toggle('minimizado', min);
       botao.textContent = min ? '+' : '–';
-      botao.title = min ? 'Expandir painel' : 'Minimizar painel';
+      botao.title = (min ? 'Expandir ' : 'Minimizar ') + nome;
       botao.setAttribute('aria-expanded', String(!min));
     };
     let inicial = false;
-    try { inicial = localStorage.getItem('cenario3d.painelMinimizado') === '1'; } catch (e) {}
+    try { inicial = localStorage.getItem(chave) === '1'; } catch (e) {}
     aplicar(inicial);
     botao.addEventListener('click', () => {
-      const min = !painel.classList.contains('minimizado');
+      const min = !caixa.classList.contains('minimizado');
       aplicar(min);
-      try { localStorage.setItem('cenario3d.painelMinimizado', min ? '1' : '0'); } catch (e) {}
+      try { localStorage.setItem(chave, min ? '1' : '0'); } catch (e) {}
     });
+  }
+  minimizavel('painel', 'minimizar', 'cenario3d.painelMinimizado', 'painel');
+  minimizavel('rodape', 'minimizarRodape', 'cenario3d.rodapeMinimizado', 'controles dos slides');
+
+  // Altura do rodapé em --rodape-h, para o painel lateral não ficar por baixo dele.
+  (() => {
+    const rodape = document.getElementById('rodape');
+    const atualizar = () => document.documentElement.style.setProperty('--rodape-h', rodape.offsetHeight + 'px');
+    new ResizeObserver(atualizar).observe(rodape);
+    atualizar();
   })();
 </script>
 <script type="module">

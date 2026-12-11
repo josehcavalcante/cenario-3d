@@ -12,3 +12,6 @@ Thumbs.db
 # Exportações geradas pela página (botões "Exportar .glb" e "Salvar posições")
 escritorio.glb
 posicoes.json
+
+# Slides locais da tela do monitor (podem conter dados pessoais; ficam só na máquina)
+slides/

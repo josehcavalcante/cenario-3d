@@ -942,6 +942,7 @@ function addModel(obj, name, slotKey) {
 
   models.add(root);
   placed.push(root);
+  setupScreens(root);
   refreshAnchors();
   refreshList();
   select(root);
@@ -985,6 +986,7 @@ function removeSelected() {
   select(null);
   models.remove(r);
   placed.splice(placed.indexOf(r), 1);
+  removeScreens(r);
   r.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
   refreshAnchors();
   refreshList();
@@ -1067,6 +1069,320 @@ function exportJson() {
   download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), 'posicoes.json');
 }
 
+// ---------------------------------------------------------------- tela dinâmica (slides no monitor e no notebook)
+// As texturas de tela incluem moldura (e, no monitor, borda curva e logo). Os slides
+// são desenhados num canvas só dentro da área útil da tela, por cima de uma cópia da
+// textura original, e esse canvas vira a textura do material.
+// Cada perfil diz como reconhecer o material e onde fica a área útil (em px da textura).
+const SCREEN_PROFILES = [
+  {
+    // Monitor Acer (monitor.glb / monitor-nova-tela.glb): topo curvo, seguido pela borda opaca.
+    kind: 'monitor', w: 1870, h: 832, left: 21, right: 1848, bottom: 789, bezelTop: 7,
+    match: (m) => m.map?.name === 'texture_front_screen' || m.name === 'Tela',
+  },
+  {
+    // Notebook Acer (notebook.glb, material "tela.001"): tela retangular 16:10.
+    kind: 'notebook', w: 4096, h: 2805, left: 56, right: 4043, top: 94, bottom: 2590,
+    match: (m) => /^tela\.\d+$/i.test(m.name),
+  },
+];
+function screenProfile(m) {
+  const w = m.map.image.width, h = m.map.image.height;
+  const p = SCREEN_PROFILES.find((pr) => pr.match(m));
+  if (!p) return null;
+  if (p.w === w && p.h === h) return p;
+  // Material reconhecido, mas textura de outro tamanho: usa a textura inteira como tela.
+  return { kind: p.kind, left: 0, right: w, top: 0, bottom: h };
+}
+const IMG_RE = /\.(png|jpe?g|webp|gif|avif|bmp)$/i;
+const isImageFile = (f) => f.type.startsWith('image/') || IMG_RE.test(f.name);
+
+const screens = [];   // telas encontradas nos modelos carregados
+const slides = [];    // { name, bitmap, url }
+// notebook: 'acompanhar' (mesmo slide do monitor), 'inicial' (parado no 1º slide)
+// ou 'original' (imagem original da tela do notebook).
+const show = { index: -1, cover: false, notebook: 'acompanhar' };
+try {
+  const salvo = localStorage.getItem('cenario3d.notebookModo');
+  if (['acompanhar', 'inicial', 'original'].includes(salvo)) show.notebook = salvo;
+} catch { /* sem storage */ }
+
+const sui = {
+  status: $('telaStatus'), prev: $('slideAnt'), next: $('slideProx'),
+  count: $('slideCont'), cover: $('slidePreencher'),
+  file: $('slideArquivo'), list: $('slideLista'), restore: $('slideRestaurar'),
+  nbWrap: $('notebookModoWrap'), nbMode: $('notebookModo'),
+};
+
+function findScreenMaterials(root) {
+  const found = new Map();
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      if (!m.map?.image || found.has(m.uuid)) continue;
+      const p = screenProfile(m);
+      if (p) found.set(m.uuid, { mat: m, p });
+    }
+  });
+  return [...found.values()];
+}
+
+function setupScreens(root) {
+  for (const { mat, p } of findScreenMaterials(root)) {
+    const src = mat.map;
+    const w = src.image.width, h = src.image.height;
+
+    const base = document.createElement('canvas');
+    base.width = w; base.height = h;
+    const bctx = base.getContext('2d', { willReadFrequently: true });
+    bctx.drawImage(src.image, 0, 0);
+
+    // Topo da área útil: fixo (p.top) ou curvo (primeira linha opaca de cada coluna + moldura).
+    const top = new Int32Array(w).fill(p.top ?? 0);
+    if (p.bezelTop !== undefined) {
+      const scan = Math.min(h, 120);
+      const a = bctx.getImageData(0, 0, w, scan).data;
+      for (let x = 0; x < w; x++) {
+        let y = 0;
+        while (y < scan && a[(y * w + x) * 4 + 3] < 200) y++;
+        top[x] = y + p.bezelTop;
+      }
+    }
+    const path = new Path2D();
+    path.moveTo(p.left, top[p.left]);
+    for (let x = p.left; x < p.right; x += 2) path.lineTo(x, top[x]);
+    path.lineTo(p.right, top[p.right - 1]);
+    path.lineTo(p.right, p.bottom);
+    path.lineTo(p.left, p.bottom);
+    path.closePath();
+    let minTop = h;
+    for (let x = p.left; x < p.right; x++) minTop = Math.min(minTop, top[x]);
+
+    const canvasEl = document.createElement('canvas');
+    canvasEl.width = w; canvasEl.height = h;
+    const tex = new THREE.CanvasTexture(canvasEl);
+    tex.name = 'tela-slides';
+    tex.flipY = src.flipY;
+    tex.colorSpace = src.colorSpace;
+    tex.wrapS = src.wrapS; tex.wrapT = src.wrapT;
+    tex.channel = src.channel;
+    tex.anisotropy = ANISO;
+
+    screens.push({
+      root, mat, kind: p.kind, base, canvas: canvasEl, ctx: canvasEl.getContext('2d'), tex, path,
+      box: { x: p.left, y: minTop, w: p.right - p.left, h: p.bottom - minTop },
+      // Materiais "unlit" (MeshBasicMaterial, como o do notebook) não têm emissão.
+      orig: { map: mat.map, emissiveMap: mat.emissiveMap, emissive: mat.emissive?.clone(), color: mat.color.clone() },
+      active: false, shown: null,
+    });
+  }
+  if (slides.length && screens.length && show.index < 0) show.index = 0;
+  updateScreens();
+}
+
+// Decide o que cada tela mostra: o slide atual, o 1º slide (notebook parado) ou a imagem original.
+function slideFor(s) {
+  if (show.index < 0 || !slides.length) return null;
+  if (s.kind !== 'notebook' || show.notebook === 'acompanhar') return slides[show.index];
+  if (show.notebook === 'inicial') return slides[0];
+  return null;
+}
+function updateScreens(force = false) {
+  for (const s of screens) {
+    const slide = slideFor(s);
+    if (!slide) { restoreScreen(s); s.shown = null; continue; }
+    if (force || slide !== s.shown || !s.active) paint(s, slide);
+    s.shown = slide;
+  }
+  dirty = true;
+  refreshSlideUI();
+}
+
+function removeScreens(root) {
+  for (let i = screens.length - 1; i >= 0; i--) {
+    if (screens[i].root !== root) continue;
+    restoreScreen(screens[i]);
+    screens[i].tex.dispose();
+    screens.splice(i, 1);
+  }
+  refreshSlideUI();
+}
+
+// Com slides, a tela se comporta como display: brilho próprio (emissão) e quase nada
+// da luz da sala refletida. Somar as duas estourava o branco e apagava o texto.
+const SCREEN_EMISSIVE = 0.8, SCREEN_REFLECT = 0.1;
+function activateScreen(s) {
+  s.mat.map = s.tex;
+  if (s.mat.emissive) {
+    s.mat.emissiveMap = s.tex;
+    s.mat.emissive.setScalar(SCREEN_EMISSIVE);
+    s.mat.color.setScalar(SCREEN_REFLECT);
+  } else {
+    // Material unlit: a cor é o brilho final; 0.8 deixa o branco igual ao do monitor e sem estourar.
+    s.mat.color.setScalar(SCREEN_EMISSIVE);
+  }
+  s.mat.needsUpdate = true;
+  s.active = true;
+}
+function restoreScreen(s) {
+  if (!s.active) return;
+  s.mat.map = s.orig.map;
+  if (s.mat.emissive) {
+    s.mat.emissiveMap = s.orig.emissiveMap;
+    s.mat.emissive.copy(s.orig.emissive);
+  }
+  s.mat.color.copy(s.orig.color);
+  s.mat.needsUpdate = true;
+  s.active = false;
+}
+
+function fitRect(img, box, cover) {
+  const k = (cover ? Math.max : Math.min)(box.w / img.width, box.h / img.height);
+  const w = img.width * k, h = img.height * k;
+  return [box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h];
+}
+// Desenha o slide na área útil da tela (troca direta, sem transição).
+function paint(s, slide) {
+  const { ctx, box } = s;
+  ctx.clearRect(0, 0, s.canvas.width, s.canvas.height);
+  ctx.drawImage(s.base, 0, 0);
+  ctx.save();
+  ctx.clip(s.path);
+  ctx.fillStyle = '#000';
+  ctx.fillRect(box.x, box.y, box.w, box.h);
+  ctx.drawImage(slide.bitmap, ...fitRect(slide.bitmap, box, show.cover));
+  ctx.restore();
+  s.tex.needsUpdate = true;
+  if (!s.active) activateScreen(s);
+}
+
+function goTo(i) {
+  const n = slides.length;
+  if (!n) return;
+  show.index = ((i % n) + n) % n;
+  updateScreens();
+}
+function restoreAllScreens() {
+  show.index = -1;
+  updateScreens();
+}
+
+async function slideFromBlob(blob, name) {
+  const bitmap = await createImageBitmap(blob);
+  return { name, bitmap, url: URL.createObjectURL(blob) };
+}
+async function addSlideFiles(files) {
+  const list = [...files].filter(isImageFile);
+  for (const f of list) {
+    try { slides.push(await slideFromBlob(f, f.name)); } catch (err) { console.warn('Imagem ignorada', f.name, err); }
+  }
+  if (list.length) {
+    if (show.index < 0) goTo(0);
+    refreshSlideUI();
+    status(`${list.length} imagem(ns) adicionada(s) aos slides.`);
+  }
+}
+// Carrega a pasta slides/: lê a listagem do diretório (funciona com
+// python3 -m http.server); se o servidor não listar pastas (ex.: GitHub Pages),
+// usa slides/slides.json, um array com os nomes dos arquivos.
+async function loadSlidesFolder() {
+  let names = [];
+  try {
+    const r = await fetch('slides/', { cache: 'no-store' });
+    if (r.ok && (r.headers.get('content-type') || '').includes('text/html')) {
+      const html = await r.text();
+      names = [...html.matchAll(/href="([^"?#/]+)"/g)].map((m) => decodeURIComponent(m[1]));
+    }
+  } catch { /* sem listagem */ }
+  if (!names.some((n) => IMG_RE.test(n))) {
+    try {
+      const r = await fetch('slides/slides.json', { cache: 'no-store' });
+      if (r.ok) names = await r.json();
+    } catch { /* sem manifesto */ }
+  }
+  names = [...new Set(names.filter((n) => IMG_RE.test(n)))]
+    .sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
+  for (const n of names) {
+    try {
+      const r = await fetch('slides/' + encodeURIComponent(n));
+      if (r.ok) slides.push(await slideFromBlob(await r.blob(), n));
+    } catch (err) { console.warn('Slide ignorado', n, err); }
+  }
+  if (slides.length && screens.length && show.index < 0) goTo(0);
+  refreshSlideUI();
+}
+
+let dragFrom = -1;
+function refreshSlideUI() {
+  const n = slides.length;
+  sui.status.textContent = !screens.length
+    ? 'Carregue um monitor ou notebook para mostrar slides na tela.'
+    : !n ? 'Tela pronta. Adicione imagens para os slides.'
+    : show.index < 0 ? 'Tela original. Clique num slide para voltar a exibir.'
+    : `Exibindo "${slides[show.index].name}".`;
+  sui.count.textContent = n ? `${show.index + 1 > 0 ? show.index + 1 : '–'} / ${n}` : '';
+  for (const b of [sui.prev, sui.next]) b.disabled = n < 1;
+  sui.restore.disabled = !screens.some((s) => s.active);
+  sui.nbWrap.hidden = !screens.some((s) => s.kind === 'notebook');
+  sui.nbMode.value = show.notebook;
+
+  sui.list.textContent = '';
+  slides.forEach((s, i) => {
+    const li = document.createElement('li');
+    li.className = i === show.index ? 'atual' : '';
+    li.draggable = true;
+    li.title = `${s.name} (arraste para reordenar)`;
+    const img = document.createElement('img');
+    img.src = s.url;
+    img.alt = s.name;
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.textContent = '×';
+    del.title = 'Remover slide';
+    del.onclick = (ev) => { ev.stopPropagation(); removeSlide(i); };
+    li.append(img, del);
+    li.onclick = () => goTo(i);
+    li.addEventListener('dragstart', (ev) => { dragFrom = i; ev.dataTransfer.effectAllowed = 'move'; ev.stopPropagation(); });
+    li.addEventListener('dragover', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
+    li.addEventListener('drop', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (dragFrom < 0 || dragFrom === i) return;
+      const current = slides[show.index];
+      const [moved] = slides.splice(dragFrom, 1);
+      slides.splice(i, 0, moved);
+      if (current) show.index = slides.indexOf(current);
+      dragFrom = -1;
+      updateScreens(); // o 1º slide pode ter mudado (notebook parado no slide inicial)
+    });
+    sui.list.append(li);
+  });
+}
+function removeSlide(i) {
+  const [s] = slides.splice(i, 1);
+  URL.revokeObjectURL(s.url);
+  s.bitmap.close?.();
+  if (!slides.length) { restoreAllScreens(); return; }
+  if (i === show.index) show.index = Math.min(i, slides.length - 1);
+  else if (i < show.index) show.index--;
+  updateScreens();
+}
+
+sui.prev.onclick = () => goTo(show.index - 1);
+sui.next.onclick = () => goTo(show.index + 1);
+sui.cover.addEventListener('change', () => {
+  show.cover = sui.cover.checked;
+  updateScreens(true);
+});
+sui.nbMode.addEventListener('change', () => {
+  show.notebook = sui.nbMode.value;
+  try { localStorage.setItem('cenario3d.notebookModo', show.notebook); } catch { /* sem storage */ }
+  updateScreens();
+});
+sui.file.addEventListener('change', () => { addSlideFiles(sui.file.files); sui.file.value = ''; });
+sui.restore.onclick = restoreAllScreens;
+loadSlidesFolder();
+
 // ---------------------------------------------------------------- eventos
 ui.file.addEventListener('change', () => { loadFiles(ui.file.files); ui.file.value = ''; });
 ui.markers.addEventListener('change', refreshAnchors);
@@ -1095,7 +1411,13 @@ window.addEventListener('drop', (e) => {
   e.preventDefault();
   dragDepth = 0;
   ui.drop.classList.remove('on');
-  if (e.dataTransfer?.files?.length) loadFiles(e.dataTransfer.files);
+  const files = [...(e.dataTransfer?.files || [])];
+  if (!files.length) return;
+  const images = files.filter(isImageFile);
+  const glbs = files.filter((f) => /\.glb$/i.test(f.name));
+  if (images.length) addSlideFiles(images);
+  if (glbs.length) loadFiles(glbs);
+  if (!images.length && !glbs.length) status('Arraste arquivos .glb (modelos) ou imagens (slides da tela).');
 });
 
 let downAt = null;
@@ -1121,6 +1443,8 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'r') setMode('scale');
   else if (k === 'escape') select(null);
   else if (k === 'delete' || k === 'backspace') removeSelected();
+  else if (k === 'arrowright' && slides.length) { e.preventDefault(); goTo(show.index + 1); }
+  else if (k === 'arrowleft' && slides.length) { e.preventDefault(); goTo(show.index - 1); }
 });
 
 // ---------------------------------------------------------------- loop
@@ -1153,4 +1477,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Acesso pelo console do navegador, útil para depuração.
-window.cena = { scene, camera, orbit, renderer, SLOTS, placed, addModel, loader, composer, invalidate, invalidateShadows };
+window.cena = { scene, camera, orbit, renderer, SLOTS, placed, addModel, loader, composer, invalidate, invalidateShadows, screens, slides, show, goTo };
