@@ -29,12 +29,29 @@ Depois abra <http://localhost:8765>. É preciso internet para carregar o three.j
 
 O painel pode ser minimizado no botão **–** do canto.
 
-## Slides na tela do monitor
+## Slides na tela do monitor e do notebook
 
-Com um monitor (`monitor.glb` ou `monitor-nova-tela.glb`) ou o notebook (`notebook.glb`)
-carregado, a tela pode exibir uma sequência de imagens, com troca direta (sem transição).
-A moldura (e o logo, no monitor) é mantida, e a imagem é desenhada só dentro da área útil
-da tela.
+Qualquer modelo `.glb` colocado em **Monitor** ou **Notebook** pode exibir uma sequência de
+imagens na tela, com troca direta (sem transição). A imagem é desenhada só dentro da área
+útil da tela, mantendo a moldura (e o logo, quando ele faz parte da textura).
+
+Como a tela é encontrada:
+
+1. **Escolha salva** – se você já escolheu a tela daquele arquivo (veja abaixo), ela é usada.
+2. **Modelos conhecidos** – `monitor.glb`, `monitor-nova-tela.glb` e `notebook.glb` têm a
+   área útil medida (inclusive a borda curva do monitor).
+3. **Detecção automática** – o cenário "olha" o modelo de frente e usa a maior superfície
+   lisa voltada para a frente. Se essa superfície tiver textura, o slide é desenhado dentro
+   da textura e a moldura é estimada (faixas homogêneas nas bordas, como moldura e queixo);
+   se não tiver, é criada uma camada própria sobre a superfície.
+
+Se a detecção errar (por exemplo, com o modelo virado de costas):
+
+- **Escolher tela** (rodapé): clique depois na tela do modelo na cena (`Esc` cancela).
+- **Bordas** (rodapé): ajusta, em %, quanto da moldura fica fora do slide em cada lado
+  (topo, base, esquerda, direita). **Automático** refaz a estimativa.
+- A tela escolhida e as bordas ficam salvas no navegador por nome de arquivo e são
+  reaplicadas quando o mesmo modelo é carregado de novo.
 
 - As imagens da pasta `slides/` são carregadas sozinhas ao abrir a página, em ordem
   numérica (`1.png`, `2.png`, … `10.png`). A pasta fica fora do git (`.gitignore`):
@@ -70,6 +87,8 @@ Os modelos estão em `modelos/`:
 | `teclado.glb` | Teclado |
 | `mouse.glb` | Mouse |
 | `notebook.glb` | Notebook |
+| `monitor-cb272-p6.glb` | Monitor (tela detectada automaticamente) |
+| `notebook-TMP414-56.glb` | Notebook (tela detectada automaticamente) |
 | `gabinete.glb` | Gabinete |
 | `cadeira.glb` | Cadeira |
 

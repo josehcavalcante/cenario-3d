@@ -58,6 +58,10 @@
   .rodape-barra { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .rodape-barra label { margin: 0; white-space: nowrap; }
   .rodape-barra select { width: auto; }
+  .rodape-bordas { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+  .rodape-bordas label { margin: 0; white-space: nowrap; }
+  .rodape-bordas select { width: auto; max-width: 260px; }
+  .rodape-bordas input[type=number] { width: 58px; }
   [hidden] { display: none !important; }
   #slideAnt, #slideProx { min-width: 34px; }
   .separador { width: 1px; height: 20px; background: var(--line); }
@@ -173,8 +177,18 @@
         <option value="original">Tela original</option>
       </select>
     </label>
+    <button id="telaEscolher" type="button" class="so-expandido" title="Clique depois na tela de um modelo para mostrar os slides nela">Escolher tela</button>
+    <button id="telaBordasBtn" type="button" class="so-expandido" title="Ajustar a área útil da tela (moldura)">Bordas</button>
     <button id="slideRestaurar" type="button" class="so-expandido" title="Volta a imagem original das telas">Restaurar tela</button>
     <button id="minimizarRodape" type="button" class="botao-min" aria-expanded="true" aria-controls="rodape" title="Minimizar controles dos slides">–</button>
+  </div>
+  <div id="telaBordas" class="rodape-bordas so-expandido" hidden>
+    <select id="bordasAlvo" title="Tela a ajustar"></select>
+    <label>Topo <input type="number" id="bTopo" min="0" max="45" step="0.5"> %</label>
+    <label>Base <input type="number" id="bBase" min="0" max="45" step="0.5"> %</label>
+    <label>Esq. <input type="number" id="bEsq" min="0" max="45" step="0.5"> %</label>
+    <label>Dir. <input type="number" id="bDir" min="0" max="45" step="0.5"> %</label>
+    <button id="bordasAuto" type="button" title="Estimar a moldura de novo a partir da textura">Automático</button>
   </div>
   <div class="rodape-info so-expandido">
     <span class="rodape-titulo">Tela do monitor</span>

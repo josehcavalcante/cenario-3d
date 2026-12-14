@@ -942,11 +942,11 @@ function addModel(obj, name, slotKey) {
 
   models.add(root);
   placed.push(root);
-  setupScreens(root);
+  const tela = setupScreens(root);
   refreshAnchors();
   refreshList();
   select(root);
-  status(`${root.name} → ${slot.label} (${why}).`);
+  status(`${root.name} → ${slot.label} (${why})${tela ? '; ' + tela : ''}.`);
 }
 
 async function loadFiles(files) {
@@ -1112,6 +1112,8 @@ const sui = {
   count: $('slideCont'), cover: $('slidePreencher'),
   file: $('slideArquivo'), list: $('slideLista'), restore: $('slideRestaurar'),
   nbWrap: $('notebookModoWrap'), nbMode: $('notebookModo'),
+  pick: $('telaEscolher'), edgesBtn: $('telaBordasBtn'), edges: $('telaBordas'), edgesTarget: $('bordasAlvo'),
+  edgeInputs: { top: $('bTopo'), bottom: $('bBase'), left: $('bEsq'), right: $('bDir') }, edgesAuto: $('bordasAuto'),
 };
 
 function findScreenMaterials(root) {
@@ -1127,11 +1129,30 @@ function findScreenMaterials(root) {
   return [...found.values()];
 }
 
-function setupScreens(root) {
+function makeCanvasTexture(canvasEl, like) {
+  const tex = new THREE.CanvasTexture(canvasEl);
+  tex.name = 'tela-slides';
+  if (like) {
+    tex.flipY = like.flipY;
+    tex.colorSpace = like.colorSpace;
+    tex.wrapS = like.wrapS; tex.wrapT = like.wrapT;
+    tex.channel = like.channel;
+  } else {
+    tex.colorSpace = THREE.SRGBColorSpace;
+  }
+  tex.anisotropy = ANISO;
+  return tex;
+}
+const screenKindOf = (root) => (root.userData.slot === 'notebook' ? 'notebook' : 'monitor');
+const ORIENT_ID = { rx: 1, ry: 0, dx: 0, dy: 1 };
+const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 };
+
+// Perfis conhecidos (monitor e notebook Acer): área útil medida, com borda curva no monitor.
+function addProfileScreens(root) {
+  let n = 0;
   for (const { mat, p } of findScreenMaterials(root)) {
     const src = mat.map;
     const w = src.image.width, h = src.image.height;
-
     const base = document.createElement('canvas');
     base.width = w; base.height = h;
     const bctx = base.getContext('2d', { willReadFrequently: true });
@@ -1160,24 +1181,450 @@ function setupScreens(root) {
 
     const canvasEl = document.createElement('canvas');
     canvasEl.width = w; canvasEl.height = h;
-    const tex = new THREE.CanvasTexture(canvasEl);
-    tex.name = 'tela-slides';
-    tex.flipY = src.flipY;
-    tex.colorSpace = src.colorSpace;
-    tex.wrapS = src.wrapS; tex.wrapT = src.wrapT;
-    tex.channel = src.channel;
-    tex.anisotropy = ANISO;
-
+    const box = { x: p.left, y: minTop, w: p.right - p.left, h: p.bottom - minTop };
     screens.push({
-      root, mat, kind: p.kind, base, canvas: canvasEl, ctx: canvasEl.getContext('2d'), tex, path,
-      box: { x: p.left, y: minTop, w: p.right - p.left, h: p.bottom - minTop },
-      // Materiais "unlit" (MeshBasicMaterial, como o do notebook) não têm emissão.
+      root, mat, kind: screenKindOf(root), how: 'perfil', base, canvas: canvasEl, ctx: canvasEl.getContext('2d'),
+      tex: makeCanvasTexture(canvasEl, src), path, rect: box, box, orient: ORIENT_ID, insets: { ...NO_INSETS },
+      // Materiais "unlit" (MeshBasicMaterial) não têm emissão.
       orig: { map: mat.map, emissiveMap: mat.emissiveMap, emissive: mat.emissive?.clone(), color: mat.color.clone() },
       active: false, shown: null,
     });
+    n++;
+  }
+  return n;
+}
+
+// ---- detecção genérica da tela -------------------------------------------------
+// Topologia de uma malha: normal e área de cada triângulo e vizinhos por aresta
+// (vértices na mesma posição contam como o mesmo, mesmo com costuras de UV).
+const topoCache = new WeakMap();
+function topology(mesh) {
+  const g = mesh.geometry;
+  let T = topoCache.get(g);
+  if (T) return T;
+  const pos = g.attributes.position, idx = g.index;
+  const triCount = Math.floor((idx ? idx.count : pos.count) / 3);
+  const vi = idx ? (k) => idx.getX(k) : (k) => k;
+  g.computeBoundingBox();
+  const eps = Math.max(1e-9, g.boundingBox.getSize(new V3()).length() * 1e-5);
+  const ids = new Map();
+  const pid = new Int32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    const key = `${Math.round(pos.getX(i) / eps)},${Math.round(pos.getY(i) / eps)},${Math.round(pos.getZ(i) / eps)}`;
+    let id = ids.get(key);
+    if (id === undefined) { id = ids.size; ids.set(key, id); }
+    pid[i] = id;
+  }
+  const nIds = ids.size;
+  const tv = new Int32Array(triCount * 3);
+  const normals = new Float32Array(triCount * 3);
+  const areas = new Float32Array(triCount);
+  const matIdx = new Int16Array(triCount);
+  for (const gr of g.groups) {
+    for (let t = Math.floor(gr.start / 3); t < Math.min(triCount, Math.floor((gr.start + gr.count) / 3)); t++) matIdx[t] = gr.materialIndex ?? 0;
+  }
+  const nb = Array.from({ length: triCount }, () => []);
+  const edges = new Map();
+  const a = new V3(), b = new V3(), c = new V3(), e1 = new V3(), e2 = new V3();
+  for (let t = 0; t < triCount; t++) {
+    const i0 = vi(3 * t), i1 = vi(3 * t + 1), i2 = vi(3 * t + 2);
+    tv[3 * t] = i0; tv[3 * t + 1] = i1; tv[3 * t + 2] = i2;
+    a.fromBufferAttribute(pos, i0); b.fromBufferAttribute(pos, i1); c.fromBufferAttribute(pos, i2);
+    e1.subVectors(b, a); e2.subVectors(c, a); e1.cross(e2);
+    const len = e1.length();
+    areas[t] = len / 2;
+    if (len > 0) { normals[3 * t] = e1.x / len; normals[3 * t + 1] = e1.y / len; normals[3 * t + 2] = e1.z / len; }
+    for (const [p, q] of [[i0, i1], [i1, i2], [i2, i0]]) {
+      let u = pid[p], v = pid[q];
+      if (u === v) continue;
+      if (u > v) [u, v] = [v, u];
+      const key = u * nIds + v;
+      const o = edges.get(key);
+      if (o === undefined) edges.set(key, t); else { nb[t].push(o); nb[o].push(t); }
+    }
+  }
+  T = { triCount, tv, normals, areas, matIdx, nb };
+  topoCache.set(g, T);
+  return T;
+}
+
+// Cresce a região da tela a partir de um triângulo: vizinhos do mesmo material, com
+// superfície contínua (até 15° entre vizinhos) e sem dobrar mais de 75° em relação ao início.
+// Aceita telas curvas e para nas quinas da moldura/carcaça.
+function growRegion(mesh, seed) {
+  const T = topology(mesh);
+  if (seed < 0 || seed >= T.triCount) return null;
+  const n = T.normals;
+  const COS_ADJ = Math.cos(THREE.MathUtils.degToRad(15)), COS_SEED = Math.cos(THREE.MathUtils.degToRad(75));
+  const dot = (p, q) => n[3 * p] * n[3 * q] + n[3 * p + 1] * n[3 * q + 1] + n[3 * p + 2] * n[3 * q + 2];
+  const inR = new Uint8Array(T.triCount);
+  const queue = [seed];
+  inR[seed] = 1;
+  const tris = [];
+  let area = 0;
+  const avg = new V3();
+  while (queue.length) {
+    const t = queue.pop();
+    tris.push(t);
+    const w = T.areas[t];
+    area += w;
+    const s = dot(t, seed) < 0 ? -1 : 1; // triângulos com a face invertida contam do mesmo lado
+    avg.x += s * n[3 * t] * w; avg.y += s * n[3 * t + 1] * w; avg.z += s * n[3 * t + 2] * w;
+    for (const o of T.nb[t]) {
+      if (inR[o] || T.matIdx[o] !== T.matIdx[t]) continue;
+      if (T.areas[o] === 0 || (Math.abs(dot(t, o)) > COS_ADJ && Math.abs(dot(seed, o)) > COS_SEED)) {
+        inR[o] = 1;
+        queue.push(o);
+      }
+    }
+  }
+  if (avg.lengthSq() === 0) return null;
+  return { mesh, seed, tris, area, normal: avg.normalize(), matIndex: T.matIdx[seed] };
+}
+
+function meshesOf(root) {
+  const list = [];
+  root.traverse((o) => { if (o.isMesh && !o.userData.telaOverlay) list.push(o); });
+  return list;
+}
+function regionMaterial(region) {
+  const m = region.mesh.material;
+  return Array.isArray(m) ? m[region.matIndex] ?? m[0] : m;
+}
+// Área (m²) e normal da região no mundo.
+function regionWorld(region) {
+  const { mesh } = region;
+  mesh.updateMatrixWorld(true);
+  const nm = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
+  const normal = region.normal.clone().applyMatrix3(nm).normalize();
+  const s = new V3();
+  mesh.matrixWorld.decompose(new V3(), new THREE.Quaternion(), s);
+  const k = Math.abs(s.x * s.y * s.z) ** (2 / 3);
+  return { normal, area: region.area * k };
+}
+
+// Detecção automática: "olha" o modelo de frente (direção do lugar) em vários pontos
+// da metade de cima e fica com a maior superfície lisa voltada para a frente.
+function autoDetectRegion(root) {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  const size = box.getSize(new V3()), center = box.getCenter(new V3());
+  const rotY = SLOTS[root.userData.slot]?.rotY ?? root.rotation.y;
+  const front = new V3(Math.sin(rotY), 0, Math.cos(rotY));
+  const side = new V3(front.z, 0, -front.x);
+  const span = Math.max(size.x, size.z);
+  const meshes = meshesOf(root);
+  const rc = new THREE.Raycaster();
+  let best = null;
+  const tried = new Set();
+  for (const hf of [0.5, 0.62, 0.74, 0.86]) {
+    for (const sf of [-0.2, 0, 0.2]) {
+      const p = center.clone().addScaledVector(side, sf * span);
+      p.y = box.min.y + hf * size.y;
+      const origin = p.clone().addScaledVector(front, size.length() * 2);
+      rc.set(origin, front.clone().negate());
+      const hit = rc.intersectObjects(meshes, false)[0];
+      if (!hit) continue;
+      const key = hit.object.uuid + ':' + hit.faceIndex;
+      if (tried.has(key)) continue;
+      tried.add(key);
+      const region = growRegion(hit.object, hit.faceIndex);
+      if (!region) continue;
+      const w = regionWorld(region);
+      if (Math.abs(w.normal.dot(front)) < 0.3) continue; // não está virada para a frente
+      if (!best || w.area > best.worldArea) best = { region, worldArea: w.area, viewDir: front.clone().negate() };
+    }
+  }
+  // Uma tela ocupa boa parte da frente do aparelho; regiões pequenas são botões, logos etc.
+  if (!best || best.worldArea < 0.12 * size.x * size.y) return null;
+  return best;
+}
+
+// Retângulo da textura coberto pela região e orientação (para onde aponta "direita" e
+// "baixo" da tela, vista de frente, em pixels da textura).
+function regionTextureRect(region, map, viewDir) {
+  const uv = region.mesh.geometry.attributes.uv;
+  if (!uv || !map?.image?.width) return null;
+  const T = topology(region.mesh);
+  const pos = region.mesh.geometry.attributes.position;
+  const W = map.image.width, H = map.image.height;
+  const { U, V } = screenAxes(region, viewDir);
+  const mw = region.mesh.matrixWorld;
+  let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+  // Regressão simples: como u e v variam com a direita (U) e o alto (V) da tela.
+  let suU = 0, suV = 0, svU = 0, svV = 0;
+  const p = new V3(), c = new V3();
+  const pts = [];
+  for (const t of region.tris) for (let k = 0; k < 3; k++) {
+    const i = T.tv[3 * t + k];
+    const u = uv.getX(i), v = uv.getY(i);
+    u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+    p.fromBufferAttribute(pos, i).applyMatrix4(mw);
+    pts.push([p.dot(U), p.dot(V), u, v]);
+    c.x += p.dot(U); c.y += p.dot(V);
+  }
+  if (!(u1 > u0 && v1 > v0)) return null;
+  const mU = c.x / pts.length, mV = c.y / pts.length;
+  const mu = pts.reduce((s, q) => s + q[2], 0) / pts.length, mv = pts.reduce((s, q) => s + q[3], 0) / pts.length;
+  for (const [a, b, u, v] of pts) {
+    suU += (u - mu) * (a - mU); suV += (u - mu) * (b - mV);
+    svU += (v - mv) * (a - mU); svV += (v - mv) * (b - mV);
+  }
+  const flip = map.flipY ? -1 : 1; // glTF: v cresce para baixo na imagem (flipY = false)
+  // Direção, em pixels, de "direita" (R) e "baixo" (D) da tela.
+  const along = (du, dv) => (Math.abs(du) >= Math.abs(dv * flip) ? [Math.sign(du) || 1, 0] : [0, Math.sign(dv * flip) || 1]);
+  const [rx, ry] = along(suU, svU);
+  const [dx, dy] = along(-suV, -svV);
+  if (rx === dx && ry === dy) return null; // mapeamento degenerado
+  const toY = (v) => (map.flipY ? (1 - v) * H : v * H);
+  const ya = toY(v0), yb = toY(v1);
+  const rect = { x: Math.floor(u0 * W), y: Math.floor(Math.min(ya, yb)), w: 0, h: 0 };
+  rect.w = Math.ceil(u1 * W) - rect.x;
+  rect.h = Math.ceil(Math.max(ya, yb)) - rect.y;
+  return { rect, orient: { rx, ry, dx, dy } };
+}
+
+// Eixos da tela no mundo: N para o observador, V para cima, U para a direita.
+function screenAxes(region, viewDir) {
+  const { normal } = regionWorld(region);
+  const N = normal.clone();
+  if (viewDir && N.dot(viewDir) > 0) N.negate();
+  let V = new V3(0, 1, 0).addScaledVector(N, -N.y);
+  if (V.lengthSq() < 1e-4) V = new V3(0, 0, -1).addScaledVector(N, -N.z); // tela deitada
+  V.normalize();
+  const U = new V3().crossVectors(V, N).normalize();
+  return { N, U, V };
+}
+
+// Lado da textura (em pixels) que corresponde a cada lado da tela vista de frente.
+function pixelSide(orient, side) {
+  const v = { top: [-orient.dx, -orient.dy], bottom: [orient.dx, orient.dy], left: [-orient.rx, -orient.ry], right: [orient.rx, orient.ry] }[side];
+  return v[0] === -1 ? 'l' : v[0] === 1 ? 'r' : v[1] === -1 ? 't' : 'b';
+}
+function boxFromInsets(rect, orient, insets) {
+  const px = { l: 0, r: 0, t: 0, b: 0 };
+  for (const side of ['top', 'bottom', 'left', 'right']) {
+    const ps = pixelSide(orient, side);
+    px[ps] = (insets[side] || 0) * (ps === 'l' || ps === 'r' ? rect.w : rect.h);
+  }
+  return { x: rect.x + px.l, y: rect.y + px.t, w: Math.max(4, rect.w - px.l - px.r), h: Math.max(4, rect.h - px.t - px.b) };
+}
+
+// Estima a moldura desenhada na textura. A partir de cada borda, procura a primeira
+// mudança forte de tom ou de granulado, depois de uma faixa homogênea (a moldura, lisa
+// ou granulada, ou o queixo com logo). Sem faixa assim, considera que não há moldura.
+function guessInsets(base, rect, orient) {
+  const S = 256;
+  const sw = rect.w >= rect.h ? S : Math.max(16, Math.round(S * rect.w / rect.h));
+  const sh = rect.w >= rect.h ? Math.max(16, Math.round(S * rect.h / rect.w)) : S;
+  const c = document.createElement('canvas');
+  c.width = sw; c.height = sh;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(base, rect.x, rect.y, rect.w, rect.h, 0, 0, sw, sh);
+  const d = g.getImageData(0, 0, sw, sh).data;
+  const lum = (x, y) => { const i = (y * sw + x) * 4; return (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255; };
+  const lineStats = (side, k) => {
+    const vals = [];
+    const horiz = side === 't' || side === 'b';
+    const n = horiz ? sw : sh;
+    for (let j = Math.floor(n * 0.2); j < Math.ceil(n * 0.8); j++) {
+      const x = horiz ? j : (side === 'l' ? k : sw - 1 - k);
+      const y = horiz ? (side === 't' ? k : sh - 1 - k) : j;
+      vals.push(lum(x, y));
+    }
+    vals.sort((p, q) => p - q);
+    const q = (f) => vals[Math.min(vals.length - 1, Math.floor(f * vals.length))];
+    return { mid: q(0.5), spread: q(0.9) - q(0.1) };
+  };
+  const px = {};
+  for (const side of ['t', 'b', 'l', 'r']) {
+    const dim = side === 't' || side === 'b' ? sh : sw;
+    const K = Math.round(dim * 0.18);
+    const st = [];
+    for (let k = 0; k <= K + 4 && k < dim; k++) st.push(lineStats(side, k));
+    const start = 1; // a linha 0 costuma ser o contorno serrilhado da peça
+    const ref = st[start];
+    let edge = 0;
+    for (let k = start + 1; k <= K; k++) {
+      if (Math.abs(st[k].mid - ref.mid) > 0.1 || Math.abs(st[k].spread - ref.spread) > 0.12) {
+        const band = st.slice(start, k).map((x) => x.mid);
+        const mean = band.reduce((a, b) => a + b, 0) / band.length;
+        const sd = Math.sqrt(band.reduce((a, b) => a + (b - mean) ** 2, 0) / band.length);
+        if (sd < 0.06) {
+          edge = k;
+          // Recua enquanto as linhas antes da mudança já não têm o tom da moldura
+          // (conteúdo escuro e liso logo depois dela, como uma barra de tarefas).
+          // Só vale para faixa lisa (queixo); moldura granulada varia de linha a linha.
+          const med = [...band].sort((a, b) => a - b)[Math.floor(band.length / 2)];
+          const spreads = st.slice(start, k).map((x) => x.spread).sort((a, b) => a - b);
+          const smooth = spreads[Math.floor(spreads.length / 2)] < 0.06;
+          const minEdge = Math.max(start + 1, k - Math.round(dim * 0.03));
+          while (smooth && edge - 1 >= minEdge && Math.abs(st[edge - 1].mid - med) > 0.012) edge--;
+          // Atravessa o degradê da transição (no máximo 2 linhas, para não entrar no conteúdo).
+          const e0 = edge;
+          while (edge < e0 + 2 && edge >= k && Math.abs(st[edge].mid - st[edge + 1].mid) > 0.03) edge++;
+        }
+        break;
+      }
+    }
+    // A linha "edge" já é conteúdo: cortar ali não deixa sobrar imagem original entre moldura e slide.
+    px[side] = edge ? (edge - 0.5) / dim : 0;
+  }
+  const insets = {};
+  for (const side of ['top', 'bottom', 'left', 'right']) insets[side] = Math.round(px[pixelSide(orient, side)] * 1000) / 1000;
+  return insets;
+}
+
+// Camada própria sobre a superfície (telas sem textura): cópia dos triângulos da região,
+// um pouco à frente, com UV projetado no plano da tela.
+function buildOverlay(region, viewDir) {
+  const { mesh, tris } = region;
+  const T = topology(mesh);
+  const pos = mesh.geometry.attributes.position;
+  const { N, U, V } = screenAxes(region, viewDir);
+  mesh.updateMatrixWorld(true);
+  const mw = mesh.matrixWorld, inv = mw.clone().invert();
+  const p = new V3();
+  const worldPts = [];
+  let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+  for (const t of tris) for (let k = 0; k < 3; k++) {
+    p.fromBufferAttribute(pos, T.tv[3 * t + k]).applyMatrix4(mw);
+    worldPts.push(p.clone());
+    const a = p.dot(U), b = p.dot(V);
+    minU = Math.min(minU, a); maxU = Math.max(maxU, a); minV = Math.min(minV, b); maxV = Math.max(maxV, b);
+  }
+  const ru = Math.max(1e-6, maxU - minU), rv = Math.max(1e-6, maxV - minV);
+  const positions = new Float32Array(worldPts.length * 3);
+  const uvs = new Float32Array(worldPts.length * 2);
+  worldPts.forEach((w, i) => {
+    uvs[2 * i] = (w.dot(U) - minU) / ru;
+    uvs[2 * i + 1] = (w.dot(V) - minV) / rv;
+    w.addScaledVector(N, 0.0006).applyMatrix4(inv); // 0,6 mm à frente da superfície
+    positions.set([w.x, w.y, w.z], 3 * i);
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.computeVertexNormals();
+
+  const cw = 2048, ch = Math.max(128, Math.min(2048, Math.round(cw * rv / ru)));
+  const canvasEl = document.createElement('canvas');
+  canvasEl.width = cw; canvasEl.height = ch;
+  const tex = makeCanvasTexture(canvasEl, null);
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex, color: new THREE.Color().setScalar(SCREEN_EMISSIVE), transparent: true, side: THREE.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+  });
+  const overlay = new THREE.Mesh(geo, mat);
+  overlay.name = 'tela-slides';
+  overlay.userData.telaOverlay = true;
+  overlay.raycast = () => {};
+  overlay.visible = false;
+  mesh.add(overlay);
+  return { overlay, canvasEl, tex, rect: { x: 0, y: 0, w: cw, h: ch } };
+}
+
+// Monta a tela genérica a partir de uma região: no próprio material (se tiver textura
+// mapeada na região) ou numa camada própria.
+function addGenericScreen(root, region, viewDir, insets) {
+  const mat = regionMaterial(region);
+  const kind = screenKindOf(root);
+  const tr = regionTextureRect(region, mat.map, viewDir);
+  let s;
+  if (tr) {
+    const src = mat.map, w = src.image.width, h = src.image.height;
+    const base = document.createElement('canvas');
+    base.width = w; base.height = h;
+    base.getContext('2d').drawImage(src.image, 0, 0);
+    const canvasEl = document.createElement('canvas');
+    canvasEl.width = w; canvasEl.height = h;
+    s = {
+      root, mat, kind, how: 'textura', base, canvas: canvasEl, ctx: canvasEl.getContext('2d'),
+      tex: makeCanvasTexture(canvasEl, src), rect: tr.rect, orient: tr.orient,
+      orig: { map: mat.map, emissiveMap: mat.emissiveMap, emissive: mat.emissive?.clone(), color: mat.color.clone() },
+    };
+    s.insets = insets || guessInsets(base, tr.rect, tr.orient);
+  } else {
+    const ov = buildOverlay(region, viewDir);
+    s = {
+      root, mat: ov.overlay.material, overlay: ov.overlay, kind, how: 'camada', base: null,
+      canvas: ov.canvasEl, ctx: ov.canvasEl.getContext('2d'), tex: ov.tex, rect: ov.rect, orient: ORIENT_ID,
+    };
+    s.insets = insets || { ...NO_INSETS };
+  }
+  Object.assign(s, { region: { meshIndex: meshesOf(root).indexOf(region.mesh), face: region.seed }, active: false, shown: null });
+  applyInsets(s);
+  screens.push(s);
+  return s;
+}
+function applyInsets(s) {
+  s.box = boxFromInsets(s.rect, s.orient, s.insets);
+  s.path = new Path2D();
+  s.path.rect(s.box.x, s.box.y, s.box.w, s.box.h);
+}
+
+// Escolhas salvas por arquivo de modelo (tela escolhida à mão e bordas ajustadas).
+const telaKey = (root) => 'cenario3d.tela.' + root.name;
+function loadTelaSalva(root) {
+  try { return JSON.parse(localStorage.getItem(telaKey(root)) || 'null'); } catch { return null; }
+}
+function saveTela(s) {
+  try {
+    localStorage.setItem(telaKey(s.root), JSON.stringify({ mesh: s.region.meshIndex, face: s.region.face, insets: s.insets }));
+  } catch { /* sem storage */ }
+}
+
+// Configura as telas de um modelo recém-carregado. Devolve um texto para o status.
+function setupScreens(root) {
+  let msg = '';
+  const saved = loadTelaSalva(root);
+  const front = (() => { const r = SLOTS[root.userData.slot]?.rotY ?? 0; return new V3(-Math.sin(r), 0, -Math.cos(r)); })();
+  if (saved) {
+    const mesh = meshesOf(root)[saved.mesh];
+    const region = mesh && growRegion(mesh, saved.face);
+    if (region) { addGenericScreen(root, region, front, saved.insets); msg = 'tela salva aplicada'; }
+  }
+  if (!msg && addProfileScreens(root)) msg = 'tela reconhecida';
+  if (!msg && (root.userData.slot === 'monitor' || root.userData.slot === 'notebook')) {
+    const found = autoDetectRegion(root);
+    if (found) {
+      addGenericScreen(root, found.region, found.viewDir, null);
+      msg = 'tela detectada automaticamente; se estiver errada, use "Escolher tela"';
+    } else {
+      msg = 'tela não encontrada; use "Escolher tela" e clique nela';
+    }
   }
   if (slides.length && screens.length && show.index < 0) show.index = 0;
   updateScreens();
+  return msg;
+}
+
+// Escolha manual: clique na tela de um modelo.
+const telaPick = { active: false };
+function setPickMode(on) {
+  telaPick.active = on;
+  canvas.style.cursor = on ? 'crosshair' : '';
+  sui.pick.classList.toggle('ativo', on);
+  refreshSlideUI();
+}
+function pickScreenAt(clientX, clientY) {
+  const r = canvas.getBoundingClientRect();
+  const rc = new THREE.Raycaster();
+  rc.setFromCamera(new V2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1), camera);
+  const meshes = placed.flatMap(meshesOf);
+  const hit = rc.intersectObjects(meshes, false)[0];
+  setPickMode(false);
+  if (!hit) { status('Nenhum modelo nesse ponto. Use "Escolher tela" de novo e clique na tela do aparelho.'); return; }
+  let root = hit.object;
+  while (root.parent !== models) root = root.parent;
+  const region = growRegion(hit.object, hit.faceIndex);
+  if (!region) { status('Não deu para usar essa superfície como tela.'); return; }
+  removeScreens(root);
+  const s = addGenericScreen(root, region, rc.ray.direction.clone(), null);
+  saveTela(s);
+  if (slides.length && show.index < 0) show.index = 0;
+  updateScreens(true);
+  status(`Tela de ${root.name} definida (${s.how === 'textura' ? 'na textura do modelo' : 'camada sobre a superfície'}). Ajuste as bordas se precisar.`);
 }
 
 // Decide o que cada tela mostra: o slide atual, o 1º slide (notebook parado) ou a imagem original.
@@ -1200,9 +1647,15 @@ function updateScreens(force = false) {
 
 function removeScreens(root) {
   for (let i = screens.length - 1; i >= 0; i--) {
-    if (screens[i].root !== root) continue;
-    restoreScreen(screens[i]);
-    screens[i].tex.dispose();
+    const s = screens[i];
+    if (s.root !== root) continue;
+    restoreScreen(s);
+    s.tex.dispose();
+    if (s.overlay) {
+      s.overlay.removeFromParent();
+      s.overlay.geometry.dispose();
+      s.overlay.material.dispose();
+    }
     screens.splice(i, 1);
   }
   refreshSlideUI();
@@ -1212,6 +1665,8 @@ function removeScreens(root) {
 // da luz da sala refletida. Somar as duas estourava o branco e apagava o texto.
 const SCREEN_EMISSIVE = 0.8, SCREEN_REFLECT = 0.1;
 function activateScreen(s) {
+  s.active = true;
+  if (s.overlay) { s.overlay.visible = true; return; }
   s.mat.map = s.tex;
   if (s.mat.emissive) {
     s.mat.emissiveMap = s.tex;
@@ -1222,10 +1677,11 @@ function activateScreen(s) {
     s.mat.color.setScalar(SCREEN_EMISSIVE);
   }
   s.mat.needsUpdate = true;
-  s.active = true;
 }
 function restoreScreen(s) {
   if (!s.active) return;
+  s.active = false;
+  if (s.overlay) { s.overlay.visible = false; return; }
   s.mat.map = s.orig.map;
   if (s.mat.emissive) {
     s.mat.emissiveMap = s.orig.emissiveMap;
@@ -1233,7 +1689,6 @@ function restoreScreen(s) {
   }
   s.mat.color.copy(s.orig.color);
   s.mat.needsUpdate = true;
-  s.active = false;
 }
 
 function fitRect(img, box, cover) {
@@ -1242,15 +1697,23 @@ function fitRect(img, box, cover) {
   return [box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h];
 }
 // Desenha o slide na área útil da tela (troca direta, sem transição).
+// A orientação (s.orient) diz para onde ficam a direita e o baixo da tela na textura,
+// para o slide não sair girado ou espelhado quando o UV do modelo é invertido.
 function paint(s, slide) {
   const { ctx, box } = s;
+  const o = s.orient || ORIENT_ID;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, s.canvas.width, s.canvas.height);
-  ctx.drawImage(s.base, 0, 0);
+  if (s.base) ctx.drawImage(s.base, 0, 0);
   ctx.save();
   ctx.clip(s.path);
   ctx.fillStyle = '#000';
   ctx.fillRect(box.x, box.y, box.w, box.h);
-  ctx.drawImage(slide.bitmap, ...fitRect(slide.bitmap, box, show.cover));
+  const sideways = o.rx === 0; // "direita" da tela corre na vertical da textura
+  const bw = sideways ? box.h : box.w, bh = sideways ? box.w : box.h;
+  ctx.translate(box.x + box.w / 2, box.y + box.h / 2);
+  ctx.transform(o.rx, o.ry, o.dx, o.dy, 0, 0);
+  ctx.drawImage(slide.bitmap, ...fitRect(slide.bitmap, { x: -bw / 2, y: -bh / 2, w: bw, h: bh }, show.cover));
   ctx.restore();
   s.tex.needsUpdate = true;
   if (!s.active) activateScreen(s);
@@ -1325,6 +1788,9 @@ function refreshSlideUI() {
   sui.restore.disabled = !screens.some((s) => s.active);
   sui.nbWrap.hidden = !screens.some((s) => s.kind === 'notebook');
   sui.nbMode.value = show.notebook;
+  if (telaPick.active) sui.status.textContent = 'Clique na tela de um monitor ou notebook na cena (Esc cancela).';
+  sui.pick.disabled = !placed.length;
+  refreshEdgesUI();
 
   sui.list.textContent = '';
   slides.forEach((s, i) => {
@@ -1381,6 +1847,53 @@ sui.nbMode.addEventListener('change', () => {
 });
 sui.file.addEventListener('change', () => { addSlideFiles(sui.file.files); sui.file.value = ''; });
 sui.restore.onclick = restoreAllScreens;
+
+// Bordas da área útil (telas genéricas): % de cada lado, vistos de frente.
+const adjustable = () => screens.filter((s) => s.how !== 'perfil');
+function refreshEdgesUI() {
+  const list = adjustable();
+  sui.edgesBtn.disabled = !list.length;
+  if (!list.length) { sui.edges.hidden = true; sui.edgesBtn.classList.remove('ativo'); return; }
+  const prev = sui.edgesTarget.value;
+  sui.edgesTarget.textContent = '';
+  list.forEach((s, i) => {
+    const opt = document.createElement('option');
+    opt.value = String(i);
+    opt.textContent = `${s.kind === 'notebook' ? 'Notebook' : 'Monitor'} – ${s.root.name}`;
+    sui.edgesTarget.append(opt);
+  });
+  sui.edgesTarget.value = list[+prev] ? prev : '0';
+  const s = list[+sui.edgesTarget.value];
+  for (const [side, input] of Object.entries(sui.edgeInputs)) {
+    if (document.activeElement !== input) input.value = (s.insets[side] * 100).toFixed(1);
+  }
+}
+function setInsets(s, insets) {
+  s.insets = insets;
+  applyInsets(s);
+  saveTela(s);
+  updateScreens(true);
+}
+sui.edgesBtn.onclick = () => {
+  sui.edges.hidden = !sui.edges.hidden;
+  sui.edgesBtn.classList.toggle('ativo', !sui.edges.hidden);
+  refreshEdgesUI();
+};
+sui.edgesTarget.addEventListener('change', refreshEdgesUI);
+for (const [side, input] of Object.entries(sui.edgeInputs)) {
+  input.addEventListener('input', () => {
+    const s = adjustable()[+sui.edgesTarget.value];
+    const v = parseFloat(input.value);
+    if (!s || !Number.isFinite(v)) return;
+    setInsets(s, { ...s.insets, [side]: THREE.MathUtils.clamp(v, 0, 45) / 100 });
+  });
+}
+sui.edgesAuto.onclick = () => {
+  const s = adjustable()[+sui.edgesTarget.value];
+  if (!s) return;
+  setInsets(s, s.base ? guessInsets(s.base, s.rect, s.orient) : { ...NO_INSETS });
+};
+sui.pick.onclick = () => setPickMode(!telaPick.active);
 loadSlidesFolder();
 
 // ---------------------------------------------------------------- eventos
@@ -1425,6 +1938,7 @@ canvas.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY];
 canvas.addEventListener('pointerup', (e) => {
   if (gizmoUsed) { gizmoUsed = false; return; }
   if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return;
+  if (telaPick.active) { pickScreenAt(e.clientX, e.clientY); return; }
   const r = canvas.getBoundingClientRect();
   ray.setFromCamera(new V2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
   ray.far = Infinity;
@@ -1441,7 +1955,7 @@ window.addEventListener('keydown', (e) => {
   if (k === 'w') setMode('translate');
   else if (k === 'e') setMode('rotate');
   else if (k === 'r') setMode('scale');
-  else if (k === 'escape') select(null);
+  else if (k === 'escape') { if (telaPick.active) setPickMode(false); else select(null); }
   else if (k === 'delete' || k === 'backspace') removeSelected();
   else if (k === 'arrowright' && slides.length) { e.preventDefault(); goTo(show.index + 1); }
   else if (k === 'arrowleft' && slides.length) { e.preventDefault(); goTo(show.index - 1); }
@@ -1477,4 +1991,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Acesso pelo console do navegador, útil para depuração.
-window.cena = { scene, camera, orbit, renderer, SLOTS, placed, addModel, loader, composer, invalidate, invalidateShadows, screens, slides, show, goTo };
+window.cena = { scene, camera, orbit, renderer, SLOTS, placed, addModel, loader, composer, invalidate, invalidateShadows, screens, slides, show, goTo, growRegion, autoDetectRegion, pickScreenAt, setPickMode };
