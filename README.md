@@ -97,6 +97,34 @@ Os modelos estão em `modelos/`:
 JPEG para texturas opacas e WebP (`EXT_texture_webp`) para texturas com transparência.
 A geometria e os materiais não foram alterados.
 
+### Comprimir um modelo
+
+A ferramenta `ferramentas/comprimir_glb.py` faz essa compressão em qualquer `.glb`. Ela
+precisa de Python 3.9+, Pillow (com WebP) e numpy:
+
+```bash
+python3 -I ferramentas/comprimir_glb.py entrada.glb modelos/saida.glb
+```
+
+O que ela faz com as texturas embutidas:
+
+- remove imagens repetidas e imagens que nenhuma textura usa;
+- reduz as imagens maiores que 4096 px no lado maior (`--max-dim` muda o limite);
+- grava em JPEG as imagens sem transparência e em WebP as que têm transparência de fato,
+  com qualidade 90 (`--qualidade` muda, de 1 a 100);
+- não recodifica imagens que já estão em JPEG ou WebP dentro do limite (rodar de novo
+  não piora a qualidade) e mantém a original quando recodificar não a deixaria menor.
+
+Geometria, materiais e hierarquia não mudam, e o arquivo de entrada nunca é alterado. A
+saída precisa ser outro arquivo; para substituir uma saída que já existe, use
+`--sobrescrever`. GLBs com mais de um buffer ou com compressão meshopt são recusados.
+
+Para cada imagem, a ferramenta mostra o tamanho antes e depois e o PSNR (diferença entre a
+imagem recodificada e a imagem antes da recodificação; acima de ~40 dB a diferença não se
+vê). A perda pela redução de resolução não entra no PSNR.
+
+Guarde os originais fora do repositório: a compressão tem perda e não pode ser desfeita.
+
 ## Estrutura
 
 - `index.html` – página e painel de controle.
@@ -104,3 +132,4 @@ A geometria e os materiais não foram alterados.
   pós-processamento e ferramenta de posicionamento dos modelos.
 - `escritorio.webp` – imagem de referência.
 - `modelos/` – modelos `.glb` e a imagem usada na tela do monitor.
+- `ferramentas/` – scripts auxiliares (compressão de `.glb`).
