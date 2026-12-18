@@ -69,7 +69,8 @@ Se a detecção errar (por exemplo, com o modelo virado de costas):
 - Com o notebook na cena, o seletor **Notebook** do rodapé define o que a tela dele mostra:
   **Acompanhar o monitor** (mesmo slide), **Parado no 1º slide** ou **Tela original**
   (a imagem de fábrica do notebook). A escolha fica salva no navegador.
-- O botão **–** do rodapé minimiza os controles, deixando só **▶ Iniciar**/**■ Encerrar** e as setas ⏴ ⏵.
+- O botão **–** do rodapé minimiza os controles, deixando só **▶ Iniciar**/**■ Encerrar**,
+  **🖥 Apresentar** e as setas ⏴ ⏵.
 
 A listagem da pasta `slides/` funciona com `python3 -m http.server`. Em servidores que não
 listam pastas (como o GitHub Pages), crie `slides/slides.json` com os nomes dos arquivos:
@@ -80,6 +81,47 @@ listam pastas (como o GitHub Pages), crie `slides/slides.json` com os nomes dos 
 
 O **Exportar .glb** grava a tela com o slide que estiver aparecendo no momento; o formato
 glTF não guarda a sequência de slides.
+
+## Modo Apresentar
+
+O botão **🖥 Apresentar** do rodapé (visível também com o rodapé minimizado) mostra só a
+tela do monitor, de perto, em tela cheia:
+
+- a página entra em tela cheia; se o navegador não permitir (por exemplo, dentro de um
+  iframe), o modo funciona dentro da janela;
+- o painel, o rodapé, os marcadores dos lugares e o gizmo somem, e a seleção é solta;
+- a câmera voa até a frente da tela e a enquadra inteira, com um pouco da moldura;
+- se a apresentação ainda não tiver começado, ela começa no 1º slide.
+
+A tela usada é a do modelo no lugar **Monitor**; sem ele, a de outro monitor; sem monitor,
+a do notebook. Funciona com qualquer modelo cuja tela tenha sido reconhecida, detectada ou
+escolhida (veja acima). O botão fica desativado quando não há tela na cena.
+
+Durante a apresentação:
+
+| Ação | Teclas |
+|---|---|
+| Próximo slide | `→`, `↓`, `PageDown`, espaço, `Enter` ou clique na cena |
+| Slide anterior | `←`, `↑`, `PageUp` ou `Backspace` |
+| Primeiro / último slide | `Home` / `End` |
+| Sair | `Esc` (ou sair da tela cheia pelo navegador) |
+
+Passadores de slide USB costumam mandar `PageDown`/`PageUp` e funcionam direto. Depois do
+último slide, avançar volta ao primeiro. Arrastar o mouse não troca de slide, e as teclas
+de edição (`W`, `E`, `R`, `Del`) ficam desativadas. Um indicador "3 / 9" aparece no canto a
+cada troca e some em 2 s, e o cursor some depois de 2 s parado.
+
+Ao sair, a câmera volta exatamente para onde estava e a interface reaparece; os slides
+continuam nas telas da cena (use **■ Encerrar** para voltar a imagem original).
+
+Para a imagem ficar nítida de perto, enquanto o modo está ativo:
+
+- a tela em foco ganha uma textura maior (até 4×), calculada para ter pelo menos 1 texel
+  por pixel da janela; ao sair, volta ao tamanho normal;
+- a oclusão ambiente (GTAO) é desligada, porque de perto ela escurecia o próprio slide.
+
+Em monitores 4K, slides de 1920×1080 aparecem ampliados; para nitidez máxima, use imagens
+maiores (por exemplo, 3840×2160).
 
 ## Modelos
 
