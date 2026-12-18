@@ -232,7 +232,8 @@
 
 <script>
   // Minimizar/restaurar o painel e o rodapé dos slides; o estado fica salvo neste navegador.
-  function minimizavel(caixaId, botaoId, chave, nome) {
+  // padrao: começa minimizado quando o visitante ainda não escolheu (nada salvo).
+  function minimizavel(caixaId, botaoId, chave, nome, padrao = false) {
     const caixa = document.getElementById(caixaId);
     const botao = document.getElementById(botaoId);
     const aplicar = (min) => {
@@ -241,8 +242,8 @@
       botao.title = (min ? 'Expandir ' : 'Minimizar ') + nome;
       botao.setAttribute('aria-expanded', String(!min));
     };
-    let inicial = false;
-    try { inicial = localStorage.getItem(chave) === '1'; } catch (e) {}
+    let inicial = padrao;
+    try { const salvo = localStorage.getItem(chave); if (salvo !== null) inicial = salvo === '1'; } catch (e) {}
     aplicar(inicial);
     botao.addEventListener('click', () => {
       const min = !caixa.classList.contains('minimizado');
@@ -251,7 +252,7 @@
     });
   }
   minimizavel('painel', 'minimizar', 'cenario3d.painelMinimizado', 'painel');
-  minimizavel('rodape', 'minimizarRodape', 'cenario3d.rodapeMinimizado', 'controles das imagens');
+  minimizavel('rodape', 'minimizarRodape', 'cenario3d.rodapeMinimizado', 'controles das imagens', true);
 
   // Altura do rodapé em --rodape-h, para o painel lateral não ficar por baixo dele.
   (() => {

@@ -81,7 +81,8 @@ rodapé:
 - Com o notebook na cena, o seletor **Tela do notebook** do rodapé define o que ela mostra:
   **Igual ao monitor** (mesma imagem), **Sempre a 1ª imagem** ou **Imagem original**
   (a imagem de fábrica do notebook). A escolha fica salva no navegador.
-- O botão **–** do rodapé minimiza os controles, deixando só **▶ Mostrar na tela**/**■ Parar**,
+- O rodapé começa minimizado (na primeira visita) e lembra a sua escolha depois. O botão
+  **+** expande os controles; o **–** minimiza de novo, deixando só **▶ Mostrar na tela**/**■ Parar**,
   **⛶ Ver de perto** e as setas ⏴ ⏵.
 
 A listagem da pasta `slides/` funciona com `python3 -m http.server`. Em servidores que não
