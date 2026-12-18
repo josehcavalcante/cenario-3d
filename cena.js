@@ -555,7 +555,8 @@ const TILE = 2.0; // metros por repetição do cimento queimado
 }
 
 // ---------------------------------------------------------------- mesa
-const DESK = { cx: 0.2, cz: 0.43, w: 1.8, d: 0.75, top: 0.76, th: 0.04 };
+// 2,20 m de lado a lado e 0,85 m de profundidade; o fundo fica a 5,5 cm da parede.
+const DESK = { cx: 0.2, cz: 0.48, w: 2.2, d: 0.85, top: 0.76, th: 0.04 };
 {
   const g = new THREE.Group();
   g.name = 'Mesa';
@@ -574,7 +575,7 @@ const DESK = { cx: 0.2, cz: 0.43, w: 1.8, d: 0.75, top: 0.76, th: 0.04 };
   for (const sz of [-1, 1]) box(w - 0.12, 0.05, 0.03, M.metal, cx, legH - 0.025, cz + sz * lz, g, 0.003);
 
   // Desk mat de feltro
-  const mat = box(0.9, 0.004, 0.4, M.felt, 0.1, top + 0.002, 0.5, g, 0.0019);
+  const mat = box(0.9, 0.004, 0.4, M.felt, 0.1, top + 0.002, 0.6, g, 0.0019);
   mat.castShadow = false;
   mat.name = 'DeskMat';
 
@@ -777,11 +778,11 @@ const shelfTop = SHELF.y + SHELF.th / 2;
 }
 
 // ---------------------------------------------------------------- espada-de-são-jorge no chão
-// Fica à direita da mesa, longe o bastante do tampo (borda em x = 1,1) para as folhas
+// Fica à direita da mesa, longe o bastante do tampo (borda em x = 1,3) para as folhas
 // não atravessarem a mesa. Folhas mais eretas e rígidas, como as da planta real.
 {
   const p = pot(0.2, 0.15, 0.42, M.potConcrete);
-  p.g.position.set(1.95, 0, 0.45);
+  p.g.position.set(2.15, 0, 0.5);
   p.g.name = 'EspadaSaoJorge';
   const pl = plant({ n: 34, len: [0.55, 1.0], w: [0.06, 0.1], tilt: [0.05, 0.45], bend: 0.1 });
   pl.position.y = p.top;
@@ -853,13 +854,13 @@ composer.addPass(new OutputPass());
 const T = DESK.top;
 const SLOTS = {
   monitor:  { label: 'Monitor',  pos: [0.15, T, 0.2],          rotY: 0,              size: 0.86 },
-  teclado:  { label: 'Teclado',  pos: [-0.03, T + 0.004, 0.5], rotY: 0,              size: 0.44 },
-  mouse:    { label: 'Mouse',    pos: [0.3, T + 0.004, 0.5],   rotY: 0,              size: 0.12 },
-  notebook: { label: 'Notebook', pos: [0.72, T, 0.55],         rotY: -0.15,          size: 0.32 },
-  cadeira:  { label: 'Cadeira',  pos: [-0.45, 0, 1.3],         rotY: Math.PI + 0.35, size: 1.2 },
+  teclado:  { label: 'Teclado',  pos: [-0.03, T + 0.004, 0.6], rotY: 0,              size: 0.44 },
+  mouse:    { label: 'Mouse',    pos: [0.3, T + 0.004, 0.6],   rotY: 0,              size: 0.12 },
+  notebook: { label: 'Notebook', pos: [0.72, T, 0.65],         rotY: -0.15,          size: 0.32 },
+  cadeira:  { label: 'Cadeira',  pos: [-0.45, 0, 1.4],         rotY: Math.PI + 0.35, size: 1.2 },
   // Gabinete sobre o tampo, no canto esquerdo, com a frente virada para a sala (+Z).
   gabinete: { label: 'Gabinete', pos: [-0.54, T, 0.38],        rotY: 0,              size: 0.47 },
-  livre:    { label: 'Livre',    pos: [0.2, T, 0.42],          rotY: 0,              size: null },
+  livre:    { label: 'Livre',    pos: [0.2, T, 0.52],          rotY: 0,              size: null },
 };
 
 // ---------------------------------------------------------------- GLBs do usuário
