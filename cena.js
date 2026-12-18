@@ -1105,6 +1105,8 @@ const show = { index: -1, cover: false, notebook: 'acompanhar' };
 // Foco da câmera numa tela: guarda a câmera de antes para voltar a ela.
 const focus = { screen: null, saved: null };
 let fly = null; // voo da câmera em andamento
+// Modo Apresentar: tela cheia, só a tela do monitor de perto, sem a interface.
+const present = { on: false, fullscreen: false };
 try {
   const salvo = localStorage.getItem('cenario3d.notebookModo');
   if (['acompanhar', 'inicial', 'original'].includes(salvo)) show.notebook = salvo;
@@ -1115,7 +1117,7 @@ const sui = {
   count: $('slideCont'), cover: $('slidePreencher'),
   file: $('slideArquivo'), list: $('slideLista'), start: $('slideIniciar'),
   nbWrap: $('notebookModoWrap'), nbMode: $('notebookModo'),
-  focus: $('telaFocar'), pick: $('telaEscolher'), edgesBtn: $('telaBordasBtn'), edges: $('telaBordas'), edgesTarget: $('bordasAlvo'),
+  present: $('slideApresentar'), pick: $('telaEscolher'), edgesBtn: $('telaBordasBtn'), edges: $('telaBordas'), edgesTarget: $('bordasAlvo'),
   edgeInputs: { top: $('bTopo'), bottom: $('bBase'), left: $('bEsq'), right: $('bDir') }, edgesAuto: $('bordasAuto'),
 };
 
@@ -1654,7 +1656,7 @@ function removeScreens(root) {
   for (let i = screens.length - 1; i >= 0; i--) {
     const s = screens[i];
     if (s.root !== root) continue;
-    if (focus.screen === s) endFocus({ instant: true });
+    if (focus.screen === s) { endPresentation({ instant: true }); endFocus({ instant: true }); }
     restoreScreen(s);
     s.tex.dispose();
     if (s.overlay) {
@@ -1806,7 +1808,7 @@ function refreshSlideUI() {
   if (telaPick.active) sui.status.textContent = 'Clique na tela de um monitor ou notebook na cena (Esc cancela).';
   sui.pick.disabled = !placed.length;
   refreshEdgesUI();
-  refreshFocusUI();
+  refreshPresentUI();
 
   sui.list.textContent = '';
   slides.forEach((s, i) => {
@@ -1993,10 +1995,10 @@ function framingFor(s) {
 }
 
 const FLY_MS = 600;
-function flyTo(position, target, done) {
+function flyTo(position, target, done, toFocus = false) {
   fly = {
     p0: camera.position.clone(), t0: orbit.target.clone(), p1: position.clone(), t1: target.clone(),
-    start: performance.now(), done,
+    start: performance.now(), done, toFocus,
   };
   orbit.enabled = false;
   dirty = true;
@@ -2016,13 +2018,13 @@ function stepFly(now) {
 
 function startFocus() {
   const s = focusTarget();
-  if (!s) { status('Carregue um monitor ou notebook para focar a tela.'); return; }
+  if (!s) { status('Carregue um monitor ou notebook para apresentar.'); return false; }
   const f = framingFor(s);
-  if (!f) { status('Não deu para calcular o enquadramento dessa tela.'); return; }
+  if (!f) { status('Não deu para calcular o enquadramento dessa tela.'); return false; }
   if (!focus.screen) focus.saved = { position: camera.position.clone(), target: orbit.target.clone() };
   focus.screen = s;
-  flyTo(f.position, f.target); // a órbita fica travada enquanto a tela estiver em foco
-  refreshFocusUI();
+  flyTo(f.position, f.target, null, true); // a órbita fica travada enquanto a tela estiver em foco
+  return true;
 }
 function endFocus({ instant = false } = {}) {
   if (!focus.screen) return;
@@ -2033,23 +2035,55 @@ function endFocus({ instant = false } = {}) {
   if (instant || !saved) { fly = null; if (saved) { camera.position.copy(saved.position); orbit.target.copy(saved.target); } release(); }
   else flyTo(saved.position, saved.target, release);
   dirty = true;
-  refreshFocusUI();
 }
-// Janela mudou de tamanho: reenquadra na hora.
+// Janela mudou de tamanho (inclusive ao entrar em tela cheia): reenquadra. Durante o
+// voo de ida, corrige o destino do voo.
 function reframeFocus() {
-  if (!focus.screen || fly) return;
+  if (!focus.screen || (fly && !fly.toFocus)) return;
   const f = framingFor(focus.screen);
   if (!f) return;
+  if (fly) { fly.p1.copy(f.position); fly.t1.copy(f.target); return; }
   camera.position.copy(f.position);
   orbit.target.copy(f.target);
   camera.lookAt(f.target);
 }
-function refreshFocusUI() {
-  sui.focus.textContent = focus.screen ? 'Voltar câmera' : 'Focar tela';
-  sui.focus.classList.toggle('ativo', !!focus.screen);
-  sui.focus.disabled = !focus.screen && !screens.length;
+
+function startPresentation() {
+  if (present.on) return;
+  if (!focusTarget()) { status('Carregue um monitor ou notebook para apresentar.'); return; }
+  if (telaPick.active) setPickMode(false);
+  select(null); // sem gizmo nem seleção
+  if (show.index < 0 && slides.length) goTo(0);
+  present.on = true;
+  document.body.classList.add('apresentando');
+  // Tela cheia precisa do clique do usuário; se o navegador recusar, segue na janela.
+  const el = document.documentElement;
+  if (el.requestFullscreen && !document.fullscreenElement) {
+    el.requestFullscreen({ navigationUI: 'hide' })
+      .then(() => { present.fullscreen = true; })
+      .catch(() => { present.fullscreen = false; });
+  }
+  if (!startFocus()) { endPresentation(); return; }
+  dirty = true;
 }
-sui.focus.onclick = () => (focus.screen ? endFocus() : startFocus());
+function endPresentation({ instant = false } = {}) {
+  if (!present.on) return;
+  present.on = false;
+  document.body.classList.remove('apresentando');
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  present.fullscreen = false;
+  endFocus({ instant }); // os slides continuam nas telas da cena
+  dirty = true;
+  refreshPresentUI();
+}
+// Saiu da tela cheia pelo navegador (Esc ou F11): encerra a apresentação também.
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement && present.on && present.fullscreen) endPresentation();
+});
+function refreshPresentUI() {
+  sui.present.disabled = !screens.length;
+}
+sui.present.onclick = startPresentation;
 
 loadSlidesFolder();
 
@@ -2069,7 +2103,14 @@ $('modoR').onclick = () => setMode('rotate');
 $('modoS').onclick = () => setMode('scale');
 $('apoiar').onclick = () => selected && apoiar(selected);
 $('remover').onclick = removeSelected;
-$('camFoto').onclick = () => { endFocus({ instant: true }); camera.position.copy(CAM_POS); orbit.target.copy(CAM_TGT); orbit.update(); };
+$('camFoto').onclick = () => {
+  endPresentation({ instant: true });
+  endFocus({ instant: true });
+  if (fly) { fly = null; orbit.enabled = true; } // corta um voo de volta em andamento
+  camera.position.copy(CAM_POS);
+  orbit.target.copy(CAM_TGT);
+  orbit.update();
+};
 $('exportGlb').onclick = exportGlb;
 $('exportJson').onclick = exportJson;
 
@@ -2093,6 +2134,7 @@ window.addEventListener('drop', (e) => {
 let downAt = null;
 canvas.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
 canvas.addEventListener('pointerup', (e) => {
+  if (present.on) return; // na apresentação, cliques não selecionam modelos
   if (gizmoUsed) { gizmoUsed = false; return; }
   if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return;
   if (telaPick.active) { pickScreenAt(e.clientX, e.clientY); return; }
@@ -2109,6 +2151,12 @@ canvas.addEventListener('pointerup', (e) => {
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
   const k = e.key.toLowerCase();
+  if (present.on) { // na apresentação, só trocar slide e sair
+    if (k === 'escape') endPresentation();
+    else if (k === 'arrowright') { e.preventDefault(); step(1); }
+    else if (k === 'arrowleft') { e.preventDefault(); step(-1); }
+    return;
+  }
   if (k === 'w') setMode('translate');
   else if (k === 'e') setMode('rotate');
   else if (k === 'r') setMode('scale');
@@ -2146,8 +2194,8 @@ renderer.setAnimationLoop(() => {
   dirty = false;
   if (shadowsDirty) { renderer.shadowMap.needsUpdate = true; shadowsDirty = false; }
   composer.render();
-  drawOverlay();
+  if (!present.on) drawOverlay(); // marcadores e gizmo não aparecem na apresentação
 });
 
 // Acesso pelo console do navegador, útil para depuração.
-window.cena = { scene, camera, orbit, renderer, SLOTS, placed, addModel, loader, composer, invalidate, invalidateShadows, screens, slides, show, goTo, growRegion, autoDetectRegion, pickScreenAt, setPickMode, focus, startFocus, endFocus, framingFor, isFlying: () => !!fly };
+window.cena = { scene, camera, orbit, renderer, SLOTS, placed, addModel, loader, composer, invalidate, invalidateShadows, screens, slides, show, goTo, growRegion, autoDetectRegion, pickScreenAt, setPickMode, focus, present, startPresentation, endPresentation, framingFor, isFlying: () => !!fly };

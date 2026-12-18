@@ -63,6 +63,8 @@
   .rodape-bordas select { width: auto; max-width: 260px; }
   .rodape-bordas input[type=number] { width: 58px; }
   [hidden] { display: none !important; }
+  /* Modo Apresentar: só a cena, sem painel nem rodapé */
+  body.apresentando #painel, body.apresentando #rodape, body.apresentando #drop { display: none !important; }
   #slideAnt, #slideProx { min-width: 34px; }
   .separador { width: 1px; height: 20px; background: var(--line); }
   .arquivo-inline { border: 1px dashed rgba(240,168,90,.5); border-radius: 6px; padding: 4px 9px;
@@ -165,6 +167,7 @@
 <footer id="rodape" aria-label="Slides da tela do monitor">
   <div class="rodape-barra">
     <button id="slideIniciar" type="button" class="primario">▶ Iniciar</button>
+    <button id="slideApresentar" type="button" title="Tela cheia, só a tela do monitor de perto (Esc sai)">🖥 Apresentar</button>
     <button id="slideAnt" type="button" title="Slide anterior (←)">⏴</button>
     <button id="slideProx" type="button" title="Próximo slide (→)">⏵</button>
     <span id="slideCont" class="dica so-expandido"></span>
@@ -178,7 +181,6 @@
         <option value="original">Tela original</option>
       </select>
     </label>
-    <button id="telaFocar" type="button" class="so-expandido" title="Leva a câmera para a frente da tela do monitor (provisório, para testar o enquadramento)">Focar tela</button>
     <button id="telaEscolher" type="button" class="so-expandido" title="Clique depois na tela de um modelo para mostrar os slides nela">Escolher tela</button>
     <button id="telaBordasBtn" type="button" class="so-expandido" title="Ajustar a área útil da tela (moldura)">Bordas</button>
     <button id="minimizarRodape" type="button" class="botao-min" aria-expanded="true" aria-controls="rodape" title="Minimizar controles dos slides">–</button>
