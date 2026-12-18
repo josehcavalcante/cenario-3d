@@ -368,7 +368,6 @@ const M = {
   metal: std({ ...powderMaps, color: '#ffffff', metalness: 0.35, roughness: 1, normalScale: new V2(0.4, 0.4) }),
   floor: phys({ ...floorMaps, roughness: 1, clearcoat: 0.15, clearcoatRoughness: 0.5, normalScale: new V2(0.7, 0.7) }),
   rug: std({ ...rugMaps, roughness: 1, normalScale: new V2(1.2, 1.2) }),
-  felt: std({ ...feltMaps, roughness: 1, normalScale: new V2(0.5, 0.5) }),
   white: std({ color: '#ebe7df', roughness: 0.55 }),
   ceramic: phys({ color: '#e7e1d6', roughness: 0.45, clearcoat: 0.7, clearcoatRoughness: 0.15 }),
   potConcrete: std({ ...withRepeat(concreteMaps, 2, 1), color: '#9c978f', roughness: 1 }),
@@ -573,11 +572,6 @@ const DESK = { cx: 0.2, cz: 0.48, w: 2.2, d: 0.85, top: 0.76, th: 0.04 };
     box(0.05, 0.035, d - 0.1, M.metal, cx + sx * lx, 0.0255, cz, g, 0.003);        // travessa do pé
   }
   for (const sz of [-1, 1]) box(w - 0.12, 0.05, 0.03, M.metal, cx, legH - 0.025, cz + sz * lz, g, 0.003);
-
-  // Desk mat de feltro
-  const mat = box(0.9, 0.004, 0.4, M.felt, 0.1, top + 0.002, 0.6, g, 0.0019);
-  mat.castShadow = false;
-  mat.name = 'DeskMat';
 
   // Fita de LED atrás da mesa iluminando a parede
   box(w - 0.15, 0.006, 0.01, M.led, cx, top - th - 0.004, 0.06, g).castShadow = false;
@@ -857,8 +851,10 @@ composer.addPass(new OutputPass());
 const T = DESK.top;
 const SLOTS = {
   monitor:  { label: 'Monitor',  pos: [0.15, T, 0.2],          rotY: 0,              size: 0.86 },
-  teclado:  { label: 'Teclado',  pos: [-0.03, T + 0.004, 0.6], rotY: 0,              size: 0.44 },
-  mouse:    { label: 'Mouse',    pos: [0.3, T + 0.004, 0.6],   rotY: 0,              size: 0.12 },
+  teclado:  { label: 'Teclado',  pos: [-0.03, T, 0.6],         rotY: 0,              size: 0.44 },
+  mouse:    { label: 'Mouse',    pos: [0.3, T, 0.6],           rotY: 0,              size: 0.12 },
+  // Mousepad/desk mat: entra no tamanho real do arquivo (cada modelo tem a sua medida).
+  mousepad: { label: 'Mousepad', pos: [0.1, T, 0.6],           rotY: 0,              size: null },
   notebook: { label: 'Notebook', pos: [0.72, T, 0.65],         rotY: -0.15,          size: 0.32 },
   cadeira:  { label: 'Cadeira',  pos: [-0.45, 0, 1.4],         rotY: Math.PI + 0.35, size: 1.2 },
   // Gabinete sobre o tampo, no canto esquerdo, com a frente virada para a sala (+Z).
@@ -928,9 +924,13 @@ function addModel(obj, name, slotKey) {
   root.position.fromArray(slot.pos);
   root.rotation.y = slot.rotY;
   if (slotKey === 'livre') root.position.x += placed.filter((p) => p.userData.slot === 'livre').length * 0.18;
+  // Mousepad pequeno fica sob o mouse; desk mat (largo) fica centralizado sob teclado e mouse.
+  if (slotKey === 'mousepad' && size.x * k < 0.6) root.position.x = SLOTS.mouse.pos[0] + 0.07;
 
   models.add(root);
   placed.push(root);
+  if (ON_MAT.includes(slotKey)) apoiar(root); // em cima do mousepad, se houver
+  if (slotKey === 'mousepad') restOnMat();
   const tela = setupScreens(root);
   invalidateShadows();
   refreshList();
@@ -971,6 +971,7 @@ function removeSelected() {
   placed.splice(placed.indexOf(r), 1);
   removeScreens(r);
   r.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
+  if (r.userData.slot === 'mousepad') restOnMat(); // teclado e mouse voltam para a mesa
   invalidateShadows();
   refreshList();
   status(`${r.name} removido.`);
@@ -1011,17 +1012,26 @@ function setMode(mode) {
 
 // Encosta a base do modelo na primeira superfície do cenário abaixo do centro dele.
 const ray = new THREE.Raycaster();
+// Encosta a base do produto no que estiver logo abaixo: a mesa, o chão ou outro produto
+// (por exemplo, o mouse em cima do mousepad).
 function apoiar(root) {
-  root.updateMatrixWorld(true);
+  models.updateMatrixWorld(true); // inclui produtos recém-posicionados (ex.: o mousepad)
   const b = new THREE.Box3().setFromObject(root);
   const c = b.getCenter(new V3());
   ray.set(new V3(c.x, c.y, c.z), new V3(0, -1, 0));
   ray.far = Infinity;
-  const hit = ray.intersectObject(env, true).find((h) => !h.object.userData.noSupport);
+  const below = [env, ...placed.filter((p) => p !== root)];
+  const hit = ray.intersectObjects(below, true).find((h) => !h.object.userData.noSupport && !h.object.userData.telaOverlay);
   const y = hit ? hit.point.y : 0;
   root.position.y += y - b.min.y;
   updatePanel();
   invalidateShadows();
+}
+
+// Produtos que ficam em cima do mousepad quando ele está na mesa.
+const ON_MAT = ['teclado', 'mouse'];
+function restOnMat() {
+  for (const p of placed) if (ON_MAT.includes(p.userData.slot)) apoiar(p);
 }
 
 function download(blob, name) {

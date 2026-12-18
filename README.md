@@ -21,8 +21,8 @@ Depois abra <http://localhost:8765>. É preciso internet para carregar o three.j
 A interface é pensada para o cliente final: termos simples, e as funções técnicas ficam
 recolhidas em **Avançado**.
 
-1. Em **Onde colocar**, escolha o lugar (Monitor, Teclado, Mouse, Notebook, Cadeira,
-   Gabinete (CPU) ou Outro lugar da mesa).
+1. Em **Onde colocar**, escolha o lugar (Monitor, Teclado, Mouse, Mousepad, Notebook,
+   Cadeira, Gabinete (CPU) ou Outro lugar da mesa).
 2. Clique em **Escolher arquivo do produto** ou arraste o `.glb` para a tela. O produto
    entra no tamanho típico do lugar, apoiado na mesa ou no chão.
 3. Clique no produto para ajustar: **Mover**, **Girar** ou **Tamanho** (arrastando as alças
@@ -146,6 +146,7 @@ Os modelos estão em `modelos/`:
 | `monitor.glb` | Monitor (tela original) |
 | `monitor-nova-tela.glb` | Monitor com outra imagem na tela (textura emissiva) |
 | `teclado.glb` | Teclado |
+| `mousepad-predator-m.glb` | Mousepad (35,5 × 25,5 cm, 3 mm) |
 | `mouse.glb` | Mouse |
 | `notebook.glb` | Notebook |
 | `monitor-cb272-p6.glb` | Monitor (tela detectada automaticamente) |
@@ -186,6 +187,29 @@ vê). A perda pela redução de resolução não entra no PSNR.
 
 Guarde os originais fora do repositório: a compressão tem perda e não pode ser desfeita.
 
+### Mousepads e desk mats
+
+A mesa não tem mais um tapete fixo: mousepads e desk mats entram como produtos, no lugar
+**Mousepad**, sempre no tamanho real do arquivo. Um mousepad pequeno (menos de 60 cm de
+largura) fica sob o mouse; um desk mat largo fica centralizado sob o teclado e o mouse.
+Teclado e mouse se apoiam em cima dele (e voltam para a mesa quando ele é removido), e
+**Assentar na mesa** também encosta um produto em outro que esteja embaixo.
+
+Para criar o modelo de um novo tapete a partir da foto da estampa, use
+`ferramentas/gerar_tapete.py`. A imagem precisa ter **fundo transparente** (PNG ou WebP com
+alfa): o contorno, com cantos arredondados e recortes, é tirado do próprio recorte.
+
+```bash
+python3 -I ferramentas/gerar_tapete.py modelos/estampas/mousepad-predator-m.webp \
+  modelos/mousepad-predator-m.glb --largura-cm 35.5 --profundidade-cm 25.5 --espessura-mm 3 \
+  --nome "Mousepad Predator M"
+```
+
+O modelo sai em metros, com a estampa no topo (textura JPEG de até 2048 px), borda preta e
+base de borracha. O alto da imagem fica para o fundo da mesa. O script avisa se a proporção
+da imagem não bater com as medidas (a estampa ficaria esticada) e recusa formas que não
+sejam visíveis inteiras a partir do centro. As estampas usadas ficam em `modelos/estampas/`.
+
 ## Estrutura
 
 - `index.html` – página e painel de controle.
@@ -193,4 +217,4 @@ Guarde os originais fora do repositório: a compressão tem perda e não pode se
   pós-processamento e ferramenta de posicionamento dos modelos.
 - `escritorio.webp` – imagem de referência.
 - `modelos/` – modelos `.glb` e a imagem usada na tela do monitor.
-- `ferramentas/` – scripts auxiliares (compressão de `.glb`).
+- `ferramentas/` – scripts auxiliares (compressão de `.glb` e geração de mousepads).
