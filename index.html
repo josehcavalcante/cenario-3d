@@ -106,6 +106,27 @@
     pointer-events: none; }
   #drop.on { display: flex; }
   kbd { background: #0f0e0c; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font-size: 11px; }
+  /* Guia "Como usar": carrossel que abre na primeira visita */
+  #ajuda { width: 26px; height: 26px; padding: 0; line-height: 1; font-size: 14px; font-weight: 600; flex: none; }
+  .cabecalho-botoes { display: flex; gap: 6px; }
+  #guia { width: min(440px, calc(100% - 32px)); padding: 0; border: 1px solid var(--line); border-radius: 14px;
+    background: #1d1a16; color: var(--text); box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  #guia::backdrop { background: rgba(8,7,6,.62); backdrop-filter: blur(2px); }
+  .guia-corpo { padding: 22px 24px 18px; }
+  .guia-passo { text-align: center; }
+  .guia-passo svg { display: block; margin: 0 auto 14px; width: 96px; height: 96px; }
+  .guia-passo h2 { font-size: 18px; text-transform: none; letter-spacing: 0; color: var(--text); margin: 0 0 8px; }
+  .guia-passo p { margin: 0 0 8px; font-size: 14px; line-height: 1.5; color: #d6cfc4; }
+  .guia-passo p:last-child { margin-bottom: 0; }
+  .guia-passo b { color: var(--accent); font-weight: 600; }
+  .guia-pontos { display: flex; justify-content: center; gap: 8px; margin: 18px 0 14px; }
+  .guia-pontos button { width: 9px; height: 9px; padding: 0; border-radius: 50%; border: 0; background: #4a443c; }
+  .guia-pontos button.atual { background: var(--accent); }
+  .guia-acoes { display: flex; align-items: center; gap: 8px; }
+  .guia-acoes .espaco { flex: 1; }
+  .guia-acoes button { padding: 7px 14px; font-size: 14px; }
+  #guiaPular { background: none; border-color: transparent; color: var(--muted); }
+  #guiaPular:hover { color: var(--text); }
   @media (max-width: 640px) {
     #painel { top: 8px; left: 8px; right: 8px; width: auto; max-height: min(45%, calc(100% - 28px - var(--rodape-h, 0px))); }
     #rodape { bottom: 8px; width: calc(100% - 16px); }
@@ -125,7 +146,10 @@
 <aside id="painel">
   <div class="cabecalho">
     <h1>Monte seu espaço</h1>
+    <div class="cabecalho-botoes">
+    <button id="ajuda" type="button" title="Como usar" aria-label="Como usar" aria-haspopup="dialog">?</button>
     <button id="minimizar" type="button" aria-expanded="true" aria-controls="painel" title="Minimizar painel">–</button>
+    </div>
   </div>
   <p class="dica">Escolha onde o produto vai ficar e abra o arquivo dele.</p>
 
@@ -228,6 +252,75 @@
   <ul id="slideLista" class="so-expandido"></ul>
 </footer>
 
+<dialog id="guia" aria-labelledby="guiaTitulo" aria-roledescription="carrossel">
+  <div class="guia-corpo">
+    <span id="guiaTitulo" hidden>Como usar</span>
+    <section class="guia-passo" aria-label="Passo 1 de 6">
+      <svg viewBox="0 0 96 96" fill="none" stroke="#f0a85a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="14" y="20" width="44" height="30" rx="3"/><path d="M36 50v8M28 58h16"/>
+        <path d="M6 66h84M14 66v18M82 66v18"/><rect x="62" y="56" width="18" height="10" rx="2"/>
+      </svg>
+      <h2>Bem-vindo!</h2>
+      <p>Aqui você monta uma mesa parecida com a sua e vê como os produtos ficam nela, em 3D.</p>
+      <p>Veja em poucos passos como funciona.</p>
+    </section>
+    <section class="guia-passo" aria-label="Passo 2 de 6" hidden>
+      <svg viewBox="0 0 96 96" fill="none" stroke="#f0a85a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M20 48a28 28 0 0 1 50-17"/><path d="M70 20v11H59"/>
+        <path d="M76 48a28 28 0 0 1-50 17"/><path d="M26 76V65h11"/>
+        <circle cx="48" cy="48" r="7"/>
+      </svg>
+      <h2>Olhe ao redor</h2>
+      <p><b>Arraste</b> com o mouse (ou o dedo) para girar a vista.</p>
+      <p><b>Role</b> a rodinha do mouse, ou faça pinça na tela, para chegar mais perto ou mais longe.</p>
+      <p>Se se perder, clique em <b>Voltar à vista inicial</b>.</p>
+    </section>
+    <section class="guia-passo" aria-label="Passo 3 de 6" hidden>
+      <svg viewBox="0 0 96 96" fill="none" stroke="#f0a85a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M48 12 80 28v40L48 84 16 68V28z"/><path d="M16 28l32 16 32-16M48 44v40"/>
+        <circle cx="76" cy="76" r="13" fill="#1d1a16"/><path d="M76 70v12M70 76h12"/>
+      </svg>
+      <h2>Coloque um produto</h2>
+      <p>No painel <b>Monte seu espaço</b>, escolha em <b>Onde colocar</b> o lugar do produto: monitor, teclado, mouse…</p>
+      <p>Depois clique em <b>Escolher arquivo do produto</b>. Ele aparece na mesa, no tamanho certo.</p>
+      <p>No computador, você também pode arrastar o arquivo para a tela.</p>
+    </section>
+    <section class="guia-passo" aria-label="Passo 4 de 6" hidden>
+      <svg viewBox="0 0 96 96" fill="none" stroke="#f0a85a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M48 14v68M14 48h68"/><path d="M40 22l8-8 8 8M40 74l8 8 8-8M22 40l-8 8 8 8M74 40l8 8-8 8"/>
+        <rect x="36" y="36" width="24" height="24" rx="3"/>
+      </svg>
+      <h2>Ajuste do seu jeito</h2>
+      <p><b>Clique no produto</b> para selecioná-lo. Então use <b>Mover</b>, <b>Girar</b> ou <b>Tamanho</b> e arraste as setas que aparecem.</p>
+      <p><b>Assentar na mesa</b> encosta o produto na mesa, e <b>Remover</b> tira ele do espaço.</p>
+    </section>
+    <section class="guia-passo" aria-label="Passo 5 de 6" hidden>
+      <svg viewBox="0 0 96 96" fill="none" stroke="#f0a85a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="10" y="16" width="76" height="50" rx="4"/><path d="M48 66v10M34 80h28"/>
+        <path d="M42 32v18l15-9z" fill="#f0a85a"/>
+      </svg>
+      <h2>Mostre imagens na tela</h2>
+      <p>Na barra de baixo (clique em <b>+</b> para abri-la), use <b>Adicionar imagens</b> e depois <b>▶ Mostrar na tela</b>: elas aparecem no monitor e no notebook.</p>
+      <p><b>⛶ Ver de perto</b> mostra a tela inteira em destaque. Aperte <kbd>Esc</kbd> para sair.</p>
+    </section>
+    <section class="guia-passo" aria-label="Passo 6 de 6" hidden>
+      <svg viewBox="0 0 96 96" fill="none" stroke="#f0a85a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="48" cy="48" r="34"/><path d="M33 49l10 10 20-22"/>
+      </svg>
+      <h2>Tudo pronto!</h2>
+      <p>Agora é com você: experimente montar o seu espaço.</p>
+      <p>Para ver este guia de novo, clique no <b>?</b> no alto do painel.</p>
+    </section>
+    <div class="guia-pontos" role="group" aria-label="Escolher passo"></div>
+    <div class="guia-acoes">
+      <button id="guiaPular" type="button">Pular</button>
+      <span class="espaco"></span>
+      <button id="guiaAnt" type="button">Voltar</button>
+      <button id="guiaProx" type="button" class="primario">Próximo</button>
+    </div>
+  </div>
+</dialog>
+
 <div id="indicador" aria-live="polite"></div>
 <div id="drop">Solte aqui o arquivo do produto (.glb) ou imagens para a tela</div>
 
@@ -261,6 +354,66 @@
     const atualizar = () => document.documentElement.style.setProperty('--rodape-h', rodape.offsetHeight + 'px');
     new ResizeObserver(atualizar).observe(rodape);
     atualizar();
+  })();
+
+  // Guia "Como usar": abre sozinho na primeira visita (fica marcado neste navegador)
+  // e pode ser reaberto pelo botão "?" do painel.
+  (() => {
+    const CHAVE = 'cenario3d.guiaVisto';
+    const guia = document.getElementById('guia');
+    const passos = [...guia.querySelectorAll('.guia-passo')];
+    const pontos = guia.querySelector('.guia-pontos');
+    const ant = document.getElementById('guiaAnt');
+    const prox = document.getElementById('guiaProx');
+    let atual = 0;
+
+    const botoesPonto = passos.map((_, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('aria-label', `Passo ${i + 1}`);
+      b.addEventListener('click', () => ir(i));
+      pontos.append(b);
+      return b;
+    });
+
+    function ir(i) {
+      atual = Math.max(0, Math.min(passos.length - 1, i));
+      passos.forEach((p, k) => { p.hidden = k !== atual; });
+      botoesPonto.forEach((b, k) => {
+        b.classList.toggle('atual', k === atual);
+        b.setAttribute('aria-current', k === atual ? 'step' : 'false');
+      });
+      const ultimo = atual === passos.length - 1;
+      ant.hidden = atual === 0;
+      document.getElementById('guiaPular').hidden = ultimo;
+      prox.textContent = atual === 0 ? 'Começar' : ultimo ? 'Começar a usar' : 'Próximo';
+    }
+
+    function abrir() {
+      ir(0);
+      if (!guia.open) guia.showModal();
+      prox.focus();
+    }
+
+    // Fechar por qualquer caminho (botão, Esc, clique fora) marca como visto.
+    guia.addEventListener('close', () => {
+      try { localStorage.setItem(CHAVE, '1'); } catch (e) {}
+    });
+    guia.addEventListener('click', (e) => { if (e.target === guia) guia.close(); }); // clique fora da caixa
+    document.getElementById('guiaPular').addEventListener('click', () => guia.close());
+    ant.addEventListener('click', () => ir(atual - 1));
+    prox.addEventListener('click', () => (atual === passos.length - 1 ? guia.close() : ir(atual + 1)));
+    // Setas trocam de passo; as teclas não chegam à cena (que usa ← → para as imagens).
+    guia.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight') { ir(atual + 1); e.preventDefault(); }
+      else if (e.key === 'ArrowLeft') { ir(atual - 1); e.preventDefault(); }
+      e.stopPropagation(); // o Esc ainda fecha o guia (é o próprio <dialog> que trata)
+    });
+    document.getElementById('ajuda').addEventListener('click', abrir);
+
+    let visto = false;
+    try { visto = localStorage.getItem(CHAVE) === '1'; } catch (e) {}
+    if (!visto) abrir();
   })();
 </script>
 <script type="module">

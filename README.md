@@ -32,6 +32,12 @@ recolhidas em **Avançado**.
 
 O painel pode ser minimizado no botão **–** do canto.
 
+Na primeira visita abre o guia **Como usar**, um carrossel de 6 passos para quem nunca usou a
+ferramenta (boas-vindas, olhar ao redor, colocar um produto, ajustar, imagens na tela e
+fim). Ele avança com **Próximo**, as setas `←` `→` ou os pontos, e fecha com **Pular**, `Esc`
+ou um clique fora. Ao fechar, fica marcado neste navegador (`localStorage`,
+`cenario3d.guiaVisto`) e não abre sozinho de novo; o botão **?** do painel reabre o guia.
+
 Em **Avançado** (fim do painel, recolhido por padrão):
 
 - **Ajustar o produto ao tamanho típico do lugar** (ligado por padrão);
