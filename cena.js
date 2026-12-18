@@ -1739,7 +1739,10 @@ function goTo(i) {
 }
 function step(delta) {
   if (show.index < 0) return; // setas não iniciam a apresentação
-  goTo(show.index + delta);
+  const next = show.index + delta;
+  // No modo Apresentar, para no último (e no primeiro) slide; fora dele, dá a volta.
+  if (present.on && (next < 0 || next >= slides.length)) { flashIndicator(); return; }
+  goTo(next);
 }
 function restoreAllScreens() {
   show.index = -1;

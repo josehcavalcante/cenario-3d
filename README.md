@@ -106,8 +106,9 @@ Durante a apresentação:
 | Primeiro / último slide | `Home` / `End` |
 | Sair | `Esc` (ou sair da tela cheia pelo navegador) |
 
-Passadores de slide USB costumam mandar `PageDown`/`PageUp` e funcionam direto. Depois do
-último slide, avançar volta ao primeiro. Arrastar o mouse não troca de slide, e as teclas
+Passadores de slide USB costumam mandar `PageDown`/`PageUp` e funcionam direto. A
+apresentação para no último slide: avançar ali (ou voltar no primeiro) não faz nada, só
+mostra o indicador de novo. Fora do modo Apresentar, as setas do rodapé dão a volta. Arrastar o mouse não troca de slide, e as teclas
 de edição (`W`, `E`, `R`, `Del`) ficam desativadas. Um indicador "3 / 9" aparece no canto a
 cada troca e some em 2 s, e o cursor some depois de 2 s parado.
 
