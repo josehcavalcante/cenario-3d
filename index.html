@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cenário Escritório 3D</title>
+<title>Monte seu espaço</title>
 <link rel="icon" href="data:,">
 <style>
   :root {
@@ -63,6 +63,13 @@
   .rodape-bordas select { width: auto; max-width: 260px; }
   .rodape-bordas input[type=number] { width: 58px; }
   [hidden] { display: none !important; }
+  /* Seções "Avançado": recolhidas por padrão */
+  details.avancado { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 8px; }
+  details.avancado summary, details.avancado-inline summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+  details.avancado[open] summary { margin-bottom: 6px; }
+  details.avancado-inline { display: flex; align-items: center; }
+  details.avancado-inline[open] { gap: 6px; }
+  details.avancado-inline[open] summary { margin-right: 6px; }
   /* Modo Apresentar: só a cena, sem painel nem rodapé */
   body.apresentando #painel, body.apresentando #rodape, body.apresentando #drop { display: none !important; }
   body.apresentando.sem-cursor, body.apresentando.sem-cursor #cena { cursor: none; }
@@ -117,78 +124,92 @@
 
 <aside id="painel">
   <div class="cabecalho">
-    <h1>Cenário do escritório</h1>
+    <h1>Monte seu espaço</h1>
     <button id="minimizar" type="button" aria-expanded="true" aria-controls="painel" title="Minimizar painel">–</button>
   </div>
-  <p class="dica">Arraste arquivos <b>.glb</b> para a tela ou use o botão abaixo.</p>
+  <p class="dica">Escolha onde o produto vai ficar e abra o arquivo dele.</p>
 
-  <h2>Adicionar modelo</h2>
-  <label>Posicionar em
-  </label>
+  <h2>Adicionar produto</h2>
+  <label for="slot">Onde colocar</label>
   <select id="slot">
     <option value="monitor">Monitor</option>
     <option value="teclado">Teclado</option>
     <option value="mouse">Mouse</option>
     <option value="notebook">Notebook</option>
     <option value="cadeira">Cadeira</option>
-    <option value="gabinete">Gabinete</option>
-    <option value="livre">Livre (centro da mesa)</option>
+    <option value="gabinete">Gabinete (CPU)</option>
+    <option value="livre">Outro lugar da mesa</option>
   </select>
-  <label><input type="checkbox" id="autoescala" checked> Ajustar ao tamanho típico do lugar</label>
-  <label class="arquivo">Escolher .glb…<input type="file" id="arquivo" accept=".glb" multiple></label>
+  <label class="arquivo">Escolher arquivo do produto<input type="file" id="arquivo" accept=".glb" multiple></label>
+  <p class="dica" style="margin-top:4px">Arquivos 3D (.glb). Você também pode arrastá-los para a tela.</p>
 
-  <h2>Modelos na cena</h2>
+  <h2>Produtos no espaço</h2>
   <ul id="lista"></ul>
-  <p class="dica" id="vazio">Nenhum modelo ainda.</p>
+  <p class="dica" id="vazio">Nenhum produto ainda.</p>
 
   <div id="sel" hidden>
-    <h2>Selecionado</h2>
+    <h2>Produto selecionado</h2>
     <div><b id="selNome"></b></div>
     <div class="dica" id="selDim"></div>
     <div class="linha" style="margin-top:6px">
-      <button id="modoT" class="ativo" title="W">Mover</button>
-      <button id="modoR" title="E">Girar</button>
-      <button id="modoS" title="R">Escala</button>
+      <button id="modoT" class="ativo" title="Arraste as setas para mudar o produto de lugar">Mover</button>
+      <button id="modoR" title="Arraste o círculo para girar o produto">Girar</button>
+      <button id="modoS" title="Arraste para aumentar ou diminuir o produto">Tamanho</button>
     </div>
-    <label>Escala <input type="number" id="escala" step="0.05" min="0.01"></label>
-    <label>Giro Y (°) <input type="number" id="rotY" step="5"></label>
-    <div class="linha">
-      <button id="apoiar" title="Encosta a base na superfície abaixo">Apoiar na superfície</button>
-      <button id="remover" title="Delete">Remover</button>
+    <div class="linha" style="margin-top:6px">
+      <button id="apoiar" title="Encosta o produto na mesa ou no chão logo abaixo dele">Assentar na mesa</button>
+      <button id="remover" title="Tirar o produto do espaço">Remover</button>
     </div>
   </div>
 
-  <h2>Cena</h2>
+  <h2>Visualização</h2>
   <div class="linha">
-    <button id="camFoto">Câmera da foto</button>
-    <button id="exportGlb" class="primario">Exportar .glb</button>
-    <button id="exportJson">Salvar posições</button>
+    <button id="camFoto">Voltar à vista inicial</button>
   </div>
   <p class="dica" style="margin-top:8px">
-    <kbd>W</kbd> mover · <kbd>E</kbd> girar · <kbd>R</kbd> escala · <kbd>Del</kbd> remover · <kbd>Esc</kbd> soltar
+    Arraste para girar a vista · role para aproximar · clique num produto para ajustá-lo.
   </p>
   <div id="status"></div>
+
+  <details class="avancado">
+    <summary>Avançado</summary>
+    <label><input type="checkbox" id="autoescala" checked> Ajustar o produto ao tamanho típico do lugar</label>
+    <div id="ajusteFino" hidden>
+      <label>Escala <input type="number" id="escala" step="0.05" min="0.01"></label>
+      <label>Giro (°) <input type="number" id="rotY" step="5"></label>
+    </div>
+    <div class="linha">
+      <button id="exportGlb">Exportar cena (.glb)</button>
+      <button id="exportJson">Salvar posições (.json)</button>
+    </div>
+    <p class="dica" style="margin-top:8px">
+      Atalhos: <kbd>W</kbd> mover · <kbd>E</kbd> girar · <kbd>R</kbd> tamanho · <kbd>Del</kbd> remover · <kbd>Esc</kbd> soltar
+    </p>
+  </details>
 </aside>
 
-<footer id="rodape" aria-label="Slides da tela do monitor">
+<footer id="rodape" aria-label="Imagens na tela do monitor">
   <div class="rodape-barra">
-    <button id="slideIniciar" type="button" class="primario">▶ Iniciar</button>
-    <button id="slideApresentar" type="button" title="Tela cheia, só a tela do monitor de perto (Esc sai)">🖥 Apresentar</button>
-    <button id="slideAnt" type="button" title="Slide anterior (←)">⏴</button>
-    <button id="slideProx" type="button" title="Próximo slide (→)">⏵</button>
+    <button id="slideIniciar" type="button" class="primario">▶ Mostrar na tela</button>
+    <button id="slideApresentar" type="button" title="Tela cheia, só com a tela do monitor de perto (Esc para sair)">⛶ Ver de perto</button>
+    <button id="slideAnt" type="button" title="Imagem anterior (←)">⏴</button>
+    <button id="slideProx" type="button" title="Próxima imagem (→)">⏵</button>
     <span id="slideCont" class="dica so-expandido"></span>
     <span class="separador so-expandido" aria-hidden="true"></span>
-    <label class="so-expandido"><input type="checkbox" id="slidePreencher"> Preencher a tela</label>
-    <label class="arquivo-inline so-expandido" title="Adicionar imagens aos slides">+ Imagens<input type="file" id="slideArquivo" accept="image/*" multiple></label>
-    <label id="notebookModoWrap" class="so-expandido" hidden>Notebook
+    <label class="so-expandido" title="A imagem ocupa a tela toda, cortando as sobras"><input type="checkbox" id="slidePreencher"> Preencher a tela</label>
+    <label class="arquivo-inline so-expandido" title="Escolher imagens do computador para mostrar na tela">+ Adicionar imagens<input type="file" id="slideArquivo" accept="image/*" multiple></label>
+    <label id="notebookModoWrap" class="so-expandido" hidden>Tela do notebook
       <select id="notebookModo" title="O que a tela do notebook mostra">
-        <option value="acompanhar">Acompanhar o monitor</option>
-        <option value="inicial">Parado no 1º slide</option>
-        <option value="original">Tela original</option>
+        <option value="acompanhar">Igual ao monitor</option>
+        <option value="inicial">Sempre a 1ª imagem</option>
+        <option value="original">Imagem original</option>
       </select>
     </label>
-    <button id="telaEscolher" type="button" class="so-expandido" title="Clique depois na tela de um modelo para mostrar os slides nela">Escolher tela</button>
-    <button id="telaBordasBtn" type="button" class="so-expandido" title="Ajustar a área útil da tela (moldura)">Bordas</button>
+    <details class="avancado-inline so-expandido">
+      <summary>Avançado</summary>
+      <button id="telaEscolher" type="button" title="Clique depois na tela de um produto para mostrar as imagens nela">Escolher tela</button>
+      <button id="telaBordasBtn" type="button" title="Ajustar a moldura da tela">Bordas</button>
+    </details>
     <button id="minimizarRodape" type="button" class="botao-min" aria-expanded="true" aria-controls="rodape" title="Minimizar controles dos slides">–</button>
   </div>
   <div id="telaBordas" class="rodape-bordas so-expandido" hidden>
@@ -200,14 +221,14 @@
     <button id="bordasAuto" type="button" title="Estimar a moldura de novo a partir da textura">Automático</button>
   </div>
   <div class="rodape-info so-expandido">
-    <span class="rodape-titulo">Tela do monitor</span>
+    <span class="rodape-titulo">Imagens na tela</span>
     <span class="dica" id="telaStatus"></span>
   </div>
   <ul id="slideLista" class="so-expandido"></ul>
 </footer>
 
 <div id="indicador" aria-live="polite"></div>
-<div id="drop">Solte o .glb (modelo) ou imagens (slides) aqui</div>
+<div id="drop">Solte aqui o arquivo do produto (.glb) ou imagens para a tela</div>
 
 <script>
   // Minimizar/restaurar o painel e o rodapé dos slides; o estado fica salvo neste navegador.
@@ -230,7 +251,7 @@
     });
   }
   minimizavel('painel', 'minimizar', 'cenario3d.painelMinimizado', 'painel');
-  minimizavel('rodape', 'minimizarRodape', 'cenario3d.rodapeMinimizado', 'controles dos slides');
+  minimizavel('rodape', 'minimizarRodape', 'cenario3d.rodapeMinimizado', 'controles das imagens');
 
   // Altura do rodapé em --rodape-h, para o painel lateral não ficar por baixo dele.
   (() => {

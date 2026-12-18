@@ -862,8 +862,8 @@ const SLOTS = {
   notebook: { label: 'Notebook', pos: [0.72, T, 0.65],         rotY: -0.15,          size: 0.32 },
   cadeira:  { label: 'Cadeira',  pos: [-0.45, 0, 1.4],         rotY: Math.PI + 0.35, size: 1.2 },
   // Gabinete sobre o tampo, no canto esquerdo, com a frente virada para a sala (+Z).
-  gabinete: { label: 'Gabinete', pos: [-0.54, T, 0.38],        rotY: 0,              size: 0.47 },
-  livre:    { label: 'Livre',    pos: [0.2, T, 0.52],          rotY: 0,              size: null },
+  gabinete: { label: 'Gabinete (CPU)', pos: [-0.54, T, 0.38],        rotY: 0,              size: 0.47 },
+  livre:    { label: 'Outro lugar',    pos: [0.2, T, 0.52],          rotY: 0,              size: null },
 };
 
 // ---------------------------------------------------------------- GLBs do usuário
@@ -935,12 +935,13 @@ function addModel(obj, name, slotKey) {
   invalidateShadows();
   refreshList();
   select(root);
-  status(`${root.name} → ${slot.label} (${why})${tela ? '; ' + tela : ''}.`);
+  console.info(`${root.name}: ${why}`); // detalhe técnico do ajuste de tamanho
+  status(`${root.name} adicionado (${slot.label}).${tela ? ' ' + tela : ''}`);
 }
 
 async function loadFiles(files) {
   const list = [...files].filter((f) => /\.glb$/i.test(f.name));
-  if (!list.length) { status('Só arquivos .glb são aceitos.'); return; }
+  if (!list.length) { status('Esse arquivo não é um produto 3D (.glb).'); return; }
   let slotKey = ui.slot.value;
   for (const f of list) {
     status(`Carregando ${f.name}…`);
@@ -949,7 +950,7 @@ async function loadFiles(files) {
       addModel(gltf.scene, f.name, slotKey);
     } catch (err) {
       console.error(err);
-      status(`Erro ao ler ${f.name}: ${err.message || err}`);
+      status(`Não foi possível abrir ${f.name}. Confira se é um arquivo .glb válido.`);
     }
     slotKey = 'livre'; // vários arquivos de uma vez: só o primeiro vai para o lugar escolhido
   }
@@ -992,10 +993,12 @@ function refreshList() {
 function updatePanel() {
   dirty = true;
   ui.sel.hidden = !selected;
+  $('ajusteFino').hidden = !selected; // escala e giro (Avançado) só com um produto selecionado
   if (!selected) return;
   const s = new THREE.Box3().setFromObject(selected).getSize(new V3());
   ui.selName.textContent = selected.name;
-  ui.selDim.textContent = `L ${(s.x * 100).toFixed(1)} × A ${(s.y * 100).toFixed(1)} × P ${(s.z * 100).toFixed(1)} cm`;
+  const cm = (v) => `${Math.round(v * 100)} cm`;
+  ui.selDim.textContent = `Largura ${cm(s.x)} · Altura ${cm(s.y)} · Profundidade ${cm(s.z)}`;
   if (document.activeElement !== ui.scale) ui.scale.value = selected.scale.x.toFixed(2);
   if (document.activeElement !== ui.rotY) ui.rotY.value = Math.round(THREE.MathUtils.radToDeg(selected.rotation.y));
 }
@@ -1029,7 +1032,7 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 async function exportGlb() {
-  status('Exportando…');
+  status('Exportando a cena…');
   try {
     const data = await new GLTFExporter().parseAsync(scene, { binary: true, onlyVisible: true });
     download(new Blob([data], { type: 'model/gltf-binary' }), 'escritorio.glb');
@@ -1573,20 +1576,20 @@ function setupScreens(root) {
   if (saved) {
     const mesh = meshesOf(root)[saved.mesh];
     const region = mesh && growRegion(mesh, saved.face);
-    if (region) { addGenericScreen(root, region, front, saved.insets); msg = 'tela salva aplicada'; }
+    if (region) { addGenericScreen(root, region, front, saved.insets); msg = 'ok'; }
   }
-  if (!msg && addProfileScreens(root)) msg = 'tela reconhecida';
+  if (!msg && addProfileScreens(root)) msg = 'ok';
   if (!msg && (root.userData.slot === 'monitor' || root.userData.slot === 'notebook')) {
     const found = autoDetectRegion(root);
     if (found) {
       addGenericScreen(root, found.region, found.viewDir, null);
-      msg = 'tela detectada automaticamente; se estiver errada, use "Escolher tela"';
+      msg = 'ok';
     } else {
-      msg = 'tela não encontrada; use "Escolher tela" e clique nela';
+      msg = 'A tela dele não foi reconhecida; para mostrar imagens nela, use Avançado › Escolher tela.';
     }
   }
   updateScreens();
-  return msg;
+  return msg === 'ok' ? '' : msg; // só avisa quando o cliente precisa agir
 }
 
 // Escolha manual: clique na tela de um modelo.
@@ -1604,16 +1607,16 @@ function pickScreenAt(clientX, clientY) {
   const meshes = placed.flatMap(meshesOf);
   const hit = rc.intersectObjects(meshes, false)[0];
   setPickMode(false);
-  if (!hit) { status('Nenhum modelo nesse ponto. Use "Escolher tela" de novo e clique na tela do aparelho.'); return; }
+  if (!hit) { status('Nenhum produto nesse ponto. Clique em "Escolher tela" de novo e depois na tela do aparelho.'); return; }
   let root = hit.object;
   while (root.parent !== models) root = root.parent;
   const region = growRegion(hit.object, hit.faceIndex);
-  if (!region) { status('Não deu para usar essa superfície como tela.'); return; }
+  if (!region) { status('Não foi possível usar essa parte como tela. Tente clicar no meio da tela.'); return; }
   removeScreens(root);
   const s = addGenericScreen(root, region, rc.ray.direction.clone(), null);
   saveTela(s);
   updateScreens(true);
-  status(`Tela de ${root.name} definida (${s.how === 'textura' ? 'na textura do modelo' : 'camada sobre a superfície'}). Ajuste as bordas se precisar.`);
+  status(`Tela de ${root.name} definida. Se a imagem passar da moldura, ajuste em Bordas.`);
 }
 
 // Decide o que cada tela mostra: o slide atual, o 1º slide (notebook parado) ou a imagem original.
@@ -1742,7 +1745,7 @@ async function addSlideFiles(files) {
   }
   if (list.length) {
     refreshSlideUI();
-    status(`${list.length} imagem(ns) adicionada(s) aos slides.`);
+    status(list.length === 1 ? '1 imagem adicionada.' : `${list.length} imagens adicionadas.`);
   }
 }
 // Carrega a pasta slides/: lê a listagem do diretório (funciona com
@@ -1778,21 +1781,21 @@ let dragFrom = -1;
 function refreshSlideUI() {
   const n = slides.length;
   sui.status.textContent = !screens.length
-    ? 'Carregue um monitor ou notebook para mostrar slides na tela.'
-    : !n ? 'Tela pronta. Adicione imagens para os slides.'
-    : show.index < 0 ? 'Apresentação não iniciada: as telas mostram a imagem original. Clique em ▶ Iniciar.'
-    : `Exibindo "${slides[show.index].name}".`;
+    ? 'Coloque um monitor ou notebook para mostrar imagens na tela dele.'
+    : !n ? 'Adicione imagens para mostrar na tela.'
+    : show.index < 0 ? 'A tela está com a imagem original. Clique em ▶ Mostrar na tela.'
+    : `Mostrando "${slides[show.index].name}".`;
   sui.count.textContent = n ? `${show.index + 1 > 0 ? show.index + 1 : '–'} / ${n}` : '';
   const running = show.index >= 0;
   for (const b of [sui.prev, sui.next]) b.disabled = !running;
-  sui.start.textContent = running ? '■ Encerrar' : '▶ Iniciar';
-  sui.start.title = running ? 'Encerrar a apresentação e voltar a imagem original das telas'
-    : 'Iniciar a apresentação a partir do 1º slide';
+  sui.start.textContent = running ? '■ Parar' : '▶ Mostrar na tela';
+  sui.start.title = running ? 'Parar e voltar a imagem original das telas'
+    : 'Mostrar as imagens na tela, a partir da primeira';
   sui.start.classList.toggle('primario', !running);
   sui.start.disabled = !running && (!n || !screens.length);
   sui.nbWrap.hidden = !screens.some((s) => s.kind === 'notebook');
   sui.nbMode.value = show.notebook;
-  if (telaPick.active) sui.status.textContent = 'Clique na tela de um monitor ou notebook na cena (Esc cancela).';
+  if (telaPick.active) sui.status.textContent = 'Clique na tela de um monitor ou notebook (Esc cancela).';
   sui.pick.disabled = !placed.length;
   refreshEdgesUI();
   refreshPresentUI();
@@ -1802,14 +1805,14 @@ function refreshSlideUI() {
     const li = document.createElement('li');
     li.className = i === show.index ? 'atual' : '';
     li.draggable = true;
-    li.title = `${s.name} (arraste para reordenar)`;
+    li.title = `${s.name} (clique para mostrar; arraste para mudar a ordem)`;
     const img = document.createElement('img');
     img.src = s.url;
     img.alt = s.name;
     const del = document.createElement('button');
     del.type = 'button';
     del.textContent = '×';
-    del.title = 'Remover slide';
+    del.title = 'Remover imagem';
     del.onclick = (ev) => { ev.stopPropagation(); removeSlide(i); };
     li.append(img, del);
     li.onclick = () => goTo(i);
@@ -2005,9 +2008,9 @@ function stepFly(now) {
 
 function startFocus() {
   const s = focusTarget();
-  if (!s) { status('Carregue um monitor ou notebook para apresentar.'); return false; }
+  if (!s) { status('Coloque um monitor ou notebook para ver de perto.'); return false; }
   const f = framingFor(s);
-  if (!f) { status('Não deu para calcular o enquadramento dessa tela.'); return false; }
+  if (!f) { status('Não foi possível aproximar dessa tela.'); return false; }
   if (!focus.screen) focus.saved = { position: camera.position.clone(), target: orbit.target.clone() };
   focus.screen = s;
   flyTo(f.position, f.target, null, true); // a órbita fica travada enquanto a tela estiver em foco
@@ -2037,7 +2040,7 @@ function reframeFocus() {
 
 function startPresentation() {
   if (present.on) return;
-  if (!focusTarget()) { status('Carregue um monitor ou notebook para apresentar.'); return; }
+  if (!focusTarget()) { status('Coloque um monitor ou notebook para ver de perto.'); return; }
   if (telaPick.active) setPickMode(false);
   select(null); // sem gizmo nem seleção
   if (show.index < 0 && slides.length) goTo(0);
@@ -2176,7 +2179,7 @@ window.addEventListener('drop', (e) => {
   const glbs = files.filter((f) => /\.glb$/i.test(f.name));
   if (images.length) addSlideFiles(images);
   if (glbs.length) loadFiles(glbs);
-  if (!images.length && !glbs.length) status('Arraste arquivos .glb (modelos) ou imagens (slides da tela).');
+  if (!images.length && !glbs.length) status('Arraste o arquivo do produto (.glb) ou imagens para a tela.');
 });
 
 let downAt = null;
