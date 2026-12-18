@@ -1710,8 +1710,9 @@ function fitRect(img, box, cover) {
 function paint(s, slide) {
   const { ctx, box } = s;
   const o = s.orient || ORIENT_ID;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, s.canvas.width, s.canvas.height);
+  const k = s.scale || 1; // > 1 na apresentação: mesma área, mais pixels (ver setScreenScale)
+  ctx.setTransform(k, 0, 0, k, 0, 0);
+  ctx.clearRect(0, 0, s.canvas.width / k, s.canvas.height / k);
   if (s.base) ctx.drawImage(s.base, 0, 0);
   ctx.save();
   ctx.clip(s.path);
@@ -2065,6 +2066,10 @@ function startPresentation() {
       .catch(() => { present.fullscreen = false; });
   }
   if (!startFocus()) { endPresentation(); return; }
+  // De perto, a oclusão ambiente só escurecia o slide (uma tela emite luz própria).
+  present.gtao = gtao.enabled;
+  gtao.enabled = false;
+  applyPresentationQuality();
   document.activeElement?.blur?.(); // espaço/Enter não acionam de novo o botão clicado
   flashIndicator();
   wakeCursor();
@@ -2078,6 +2083,8 @@ function endPresentation({ instant = false } = {}) {
   hideIndicator();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   present.fullscreen = false;
+  gtao.enabled = present.gtao ?? true;
+  if (focus.screen) setScreenScale(focus.screen, 1);
   endFocus({ instant }); // os slides continuam nas telas da cena
   dirty = true;
   refreshPresentUI();
@@ -2109,6 +2116,34 @@ function wakeCursor() {
   present.cursorTimer = setTimeout(() => present.on && document.body.classList.add('sem-cursor'), CURSOR_MS);
 }
 window.addEventListener('pointermove', wakeCursor);
+// Resolução da tela de perto: a textura da tela é feita para a vista de longe e, em
+// monitores QHD/4K, fica com menos de 1 texel por pixel. Na apresentação, a tela em foco
+// ganha um canvas maior (mesmo desenho, escala k); ao sair, volta ao tamanho original.
+const MAX_SCREEN_SCALE = 4;
+function setScreenScale(s, k) {
+  if ((s.scale || 1) === k) return;
+  s.dim0 ??= { w: s.canvas.width, h: s.canvas.height };
+  s.canvas.width = Math.round(s.dim0.w * k);
+  s.canvas.height = Math.round(s.dim0.h * k);
+  s.scale = k;
+  s.tex.dispose(); // o tamanho mudou: a GPU precisa alocar a textura de novo
+  if (s.active && s.shown) paint(s, s.shown);
+  dirty = true;
+}
+function presentationScale(s) {
+  const db = renderer.getDrawingBufferSize(new V2());
+  const sideways = (s.orient?.rx ?? 1) === 0;
+  const horiz = sideways ? s.box.h : s.box.w, vert = sideways ? s.box.w : s.box.h;
+  const need = Math.min(db.x / horiz, db.y / vert); // pixels da janela por texel da área útil
+  const dim0 = s.dim0 ?? { w: s.canvas.width, h: s.canvas.height };
+  const cap = Math.min(8192, renderer.capabilities.maxTextureSize) / Math.max(dim0.w, dim0.h);
+  return Math.max(1, Math.min(MAX_SCREEN_SCALE, cap, Math.ceil(need * 4) / 4));
+}
+function applyPresentationQuality() {
+  const s = focus.screen;
+  if (!present.on || !s) return;
+  setScreenScale(s, presentationScale(s));
+}
 function refreshPresentUI() {
   sui.present.disabled = !screens.length;
 }
@@ -2212,6 +2247,7 @@ function resize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   reframeFocus();
+  applyPresentationQuality();
   dirty = true;
 }
 window.addEventListener('resize', resize);
