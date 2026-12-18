@@ -718,13 +718,16 @@ const shelfTop = SHELF.y + SHELF.th / 2;
   env.add(g);
   const T = DESK.top;
 
-  // Vaso de cerâmica com galhos de eucalipto (direita)
+  // Objetos junto à borda direita do tampo (x = 1,3), para deixar o fundo da mesa livre
+  // para dois monitores lado a lado: vaso no canto da frente, luminária no canto do fundo.
+  // Vaso de cerâmica com galhos de eucalipto
+  const VASE = new V3(1.2, T, 0.74);
   const vase = lathe([[0, 0], [0.036, 0], [0.04, 0.004], [0.065, 0.05], [0.06, 0.1], [0.032, 0.155], [0.026, 0.185],
     [0.031, 0.195], [0.024, 0.195], [0.02, 0.18], [0, 0.17]], M.ceramic);
-  vase.position.set(0.8, T, 0.22);
+  vase.position.copy(VASE);
   g.add(vase);
   for (let i = 0; i < 5; i++) {
-    const base = new V3(0.8, T + 0.17, 0.22);
+    const base = VASE.clone().setY(T + 0.17);
     const tip = base.clone().add(new V3(rr(-0.09, 0.09), rr(0.14, 0.24), rr(-0.06, 0.06)));
     const mid = base.clone().lerp(tip, 0.5).add(new V3(rr(-0.02, 0.02), 0, rr(-0.02, 0.02)));
     const curve = new THREE.QuadraticBezierCurve3(base, mid, tip);
@@ -744,11 +747,11 @@ const shelfTop = SHELF.y + SHELF.th / 2;
 
   // Luminária articulada
   const lamp = new THREE.Group();
-  lamp.position.set(1.0, T, 0.2);
+  lamp.position.set(1.2, T, 0.13);
   g.add(lamp);
   const lampBase = lathe([[0, 0], [0.073, 0], [0.075, 0.004], [0.072, 0.018], [0.06, 0.022], [0, 0.022]], M.metal);
   lamp.add(lampBase);
-  const P0 = new V3(0, 0.02, 0), P1 = new V3(-0.04, 0.43, -0.03), P2 = new V3(-0.26, 0.47, 0.09);
+  const P0 = new V3(0, 0.02, 0), P1 = new V3(0.02, 0.43, -0.03), P2 = new V3(-0.1, 0.47, 0.24);
   between(P0, P1, 0.0075, M.metal, lamp);
   between(P1, P2, 0.0065, M.metal, lamp);
   for (const P of [P0, P1]) {
@@ -756,7 +759,7 @@ const shelfTop = SHELF.y + SHELF.th / 2;
     j.rotation.x = Math.PI / 2;
   }
   const lampWorld = lamp.position.clone().add(P2);
-  const target = new V3(0.62, T, 0.46);
+  const target = new V3(0.8, T, 0.6);
   const dir = target.clone().sub(lampWorld).normalize();
   const shade = lathe([[0.018, 0.11], [0.02, 0.1], [0.04, 0.03], [0.046, 0], [0.044, 0], [0.038, 0.03], [0.016, 0.1]],
     std({ ...powderMaps, color: '#ffffff', metalness: 0.35, roughness: 1, side: THREE.DoubleSide }), 48);
