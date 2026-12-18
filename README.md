@@ -89,7 +89,7 @@ tela do monitor, de perto, em tela cheia:
 
 - a página entra em tela cheia; se o navegador não permitir (por exemplo, dentro de um
   iframe), o modo funciona dentro da janela;
-- o painel, o rodapé, os marcadores dos lugares e o gizmo somem, e a seleção é solta;
+- o painel, o rodapé e o gizmo somem, e a seleção é solta;
 - a câmera voa até a frente da tela e a enquadra inteira, com um pouco da moldura;
 - se a apresentação ainda não tiver começado, ela começa no 1º slide.
 

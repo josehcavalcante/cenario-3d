@@ -64,7 +64,7 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.3;
 
-// Ajudantes (marcadores e gizmo) ficam numa cena à parte, desenhada por cima,
+// Ajudantes (o gizmo) ficam numa cena à parte, desenhada por cima,
 // para não receberem oclusão ambiente nem entrarem no .glb exportado.
 const overlay = new THREE.Scene();
 
@@ -852,30 +852,15 @@ composer.addPass(new OutputPass());
 // ---------------------------------------------------------------- lugares para os GLBs
 const T = DESK.top;
 const SLOTS = {
-  monitor:  { label: 'Monitor',  pos: [0.15, T, 0.2],          rotY: 0,              size: 0.86, box: [0.86, 0.45, 0.22] },
-  teclado:  { label: 'Teclado',  pos: [-0.03, T + 0.004, 0.5], rotY: 0,              size: 0.44, box: [0.44, 0.03, 0.14] },
-  mouse:    { label: 'Mouse',    pos: [0.3, T + 0.004, 0.5],   rotY: 0,              size: 0.12, box: [0.065, 0.04, 0.12] },
-  notebook: { label: 'Notebook', pos: [0.72, T, 0.55],         rotY: -0.15,          size: 0.32, box: [0.32, 0.018, 0.22] },
-  cadeira:  { label: 'Cadeira',  pos: [-0.45, 0, 1.3],         rotY: Math.PI + 0.35, size: 1.2,  box: [0.66, 1.2, 0.66] },
+  monitor:  { label: 'Monitor',  pos: [0.15, T, 0.2],          rotY: 0,              size: 0.86 },
+  teclado:  { label: 'Teclado',  pos: [-0.03, T + 0.004, 0.5], rotY: 0,              size: 0.44 },
+  mouse:    { label: 'Mouse',    pos: [0.3, T + 0.004, 0.5],   rotY: 0,              size: 0.12 },
+  notebook: { label: 'Notebook', pos: [0.72, T, 0.55],         rotY: -0.15,          size: 0.32 },
+  cadeira:  { label: 'Cadeira',  pos: [-0.45, 0, 1.3],         rotY: Math.PI + 0.35, size: 1.2 },
   // Gabinete sobre o tampo, no canto esquerdo, com a frente virada para a sala (+Z).
-  gabinete: { label: 'Gabinete', pos: [-0.54, T, 0.38],        rotY: 0,              size: 0.47, box: [0.21, 0.47, 0.45] },
-  livre:    { label: 'Livre',    pos: [0.2, T, 0.42],          rotY: 0,              size: null, box: null },
+  gabinete: { label: 'Gabinete', pos: [-0.54, T, 0.38],        rotY: 0,              size: 0.47 },
+  livre:    { label: 'Livre',    pos: [0.2, T, 0.42],          rotY: 0,              size: null },
 };
-
-const anchors = new THREE.Group();
-anchors.name = 'Marcadores';
-overlay.add(anchors);
-for (const [key, s] of Object.entries(SLOTS)) {
-  if (!s.box) continue;
-  const geo = new THREE.BoxGeometry(...s.box);
-  const g = new THREE.Group();
-  g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#4da3ff', transparent: true, opacity: 0.1, depthWrite: false })));
-  g.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: '#4da3ff', transparent: true, opacity: 0.8 })));
-  g.position.set(s.pos[0], s.pos[1] + s.box[1] / 2, s.pos[2]);
-  g.rotation.y = s.rotY;
-  g.userData.slot = key;
-  anchors.add(g);
-}
 
 // ---------------------------------------------------------------- GLBs do usuário
 const models = new THREE.Group();
@@ -900,7 +885,7 @@ const $ = (id) => document.getElementById(id);
 const ui = {
   slot: $('slot'), auto: $('autoescala'), file: $('arquivo'), list: $('lista'), empty: $('vazio'),
   sel: $('sel'), selName: $('selNome'), selDim: $('selDim'), scale: $('escala'), rotY: $('rotY'),
-  markers: $('marcadores'), status: $('status'), drop: $('drop'),
+  status: $('status'), drop: $('drop'),
 };
 const status = (msg) => { ui.status.textContent = msg; };
 
@@ -943,7 +928,7 @@ function addModel(obj, name, slotKey) {
   models.add(root);
   placed.push(root);
   const tela = setupScreens(root);
-  refreshAnchors();
+  invalidateShadows();
   refreshList();
   select(root);
   status(`${root.name} → ${slot.label} (${why})${tela ? '; ' + tela : ''}.`);
@@ -966,13 +951,6 @@ async function loadFiles(files) {
   }
 }
 
-function refreshAnchors() {
-  const used = new Set(placed.map((p) => p.userData.slot));
-  anchors.visible = ui.markers.checked;
-  anchors.children.forEach((a) => { a.visible = !used.has(a.userData.slot); });
-  invalidateShadows();
-}
-
 let selected = null;
 function select(root) {
   selected = root;
@@ -988,7 +966,7 @@ function removeSelected() {
   placed.splice(placed.indexOf(r), 1);
   removeScreens(r);
   r.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
-  refreshAnchors();
+  invalidateShadows();
   refreshList();
   status(`${r.name} removido.`);
 }
@@ -2156,7 +2134,6 @@ loadSlidesFolder();
 
 // ---------------------------------------------------------------- eventos
 ui.file.addEventListener('change', () => { loadFiles(ui.file.files); ui.file.value = ''; });
-ui.markers.addEventListener('change', refreshAnchors);
 ui.scale.addEventListener('change', () => {
   const v = parseFloat(ui.scale.value);
   if (selected && v > 0) { selected.scale.setScalar(v); updatePanel(); invalidateShadows(); }
@@ -2255,7 +2232,6 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 resize();
-refreshAnchors();
 refreshList();
 function drawOverlay() {
   renderer.autoClear = false;
@@ -2270,7 +2246,7 @@ renderer.setAnimationLoop(() => {
   dirty = false;
   if (shadowsDirty) { renderer.shadowMap.needsUpdate = true; shadowsDirty = false; }
   composer.render();
-  if (!present.on) drawOverlay(); // marcadores e gizmo não aparecem na apresentação
+  if (!present.on) drawOverlay(); // o gizmo não aparece na apresentação
 });
 
 // Acesso pelo console do navegador, útil para depuração.
