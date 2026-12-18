@@ -65,6 +65,13 @@
   [hidden] { display: none !important; }
   /* Modo Apresentar: só a cena, sem painel nem rodapé */
   body.apresentando #painel, body.apresentando #rodape, body.apresentando #drop { display: none !important; }
+  body.apresentando.sem-cursor, body.apresentando.sem-cursor #cena { cursor: none; }
+  /* Indicador "3 / 9" da apresentação, que some sozinho */
+  #indicador { position: fixed; right: 16px; bottom: 16px; padding: 4px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.55); color: #fff; font-size: 13px; font-variant-numeric: tabular-nums;
+    opacity: 0; transition: opacity .4s; pointer-events: none; }
+  body:not(.apresentando) #indicador { display: none; }
+  #indicador.on { opacity: 1; transition: none; }
   #slideAnt, #slideProx { min-width: 34px; }
   .separador { width: 1px; height: 20px; background: var(--line); }
   .arquivo-inline { border: 1px dashed rgba(240,168,90,.5); border-radius: 6px; padding: 4px 9px;
@@ -200,6 +207,7 @@
   <ul id="slideLista" class="so-expandido"></ul>
 </footer>
 
+<div id="indicador" aria-live="polite"></div>
 <div id="drop">Solte o .glb (modelo) ou imagens (slides) aqui</div>
 
 <script>

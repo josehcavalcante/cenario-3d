@@ -1106,7 +1106,7 @@ const show = { index: -1, cover: false, notebook: 'acompanhar' };
 const focus = { screen: null, saved: null };
 let fly = null; // voo da câmera em andamento
 // Modo Apresentar: tela cheia, só a tela do monitor de perto, sem a interface.
-const present = { on: false, fullscreen: false };
+const present = { on: false, fullscreen: false, cursorTimer: 0, indicatorTimer: 0 };
 try {
   const salvo = localStorage.getItem('cenario3d.notebookModo');
   if (['acompanhar', 'inicial', 'original'].includes(salvo)) show.notebook = salvo;
@@ -1734,6 +1734,7 @@ function goTo(i) {
   if (!n) return;
   show.index = ((i % n) + n) % n;
   updateScreens();
+  flashIndicator();
 }
 function step(delta) {
   if (show.index < 0) return; // setas não iniciam a apresentação
@@ -2064,12 +2065,17 @@ function startPresentation() {
       .catch(() => { present.fullscreen = false; });
   }
   if (!startFocus()) { endPresentation(); return; }
+  document.activeElement?.blur?.(); // espaço/Enter não acionam de novo o botão clicado
+  flashIndicator();
+  wakeCursor();
   dirty = true;
 }
 function endPresentation({ instant = false } = {}) {
   if (!present.on) return;
   present.on = false;
-  document.body.classList.remove('apresentando');
+  document.body.classList.remove('apresentando', 'sem-cursor');
+  clearTimeout(present.cursorTimer);
+  hideIndicator();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   present.fullscreen = false;
   endFocus({ instant }); // os slides continuam nas telas da cena
@@ -2080,6 +2086,29 @@ function endPresentation({ instant = false } = {}) {
 document.addEventListener('fullscreenchange', () => {
   if (!document.fullscreenElement && present.on && present.fullscreen) endPresentation();
 });
+// Indicador "3 / 9", que aparece ao trocar de slide e some sozinho.
+const indicator = $('indicador');
+const INDICATOR_MS = 2000;
+function flashIndicator() {
+  if (!present.on || !slides.length || show.index < 0) return;
+  indicator.textContent = `${show.index + 1} / ${slides.length}`;
+  indicator.classList.add('on');
+  clearTimeout(present.indicatorTimer);
+  present.indicatorTimer = setTimeout(hideIndicator, INDICATOR_MS);
+}
+function hideIndicator() {
+  clearTimeout(present.indicatorTimer);
+  indicator.classList.remove('on');
+}
+// Cursor some depois de 2 s parado e volta ao mexer o mouse.
+const CURSOR_MS = 2000;
+function wakeCursor() {
+  if (!present.on) return;
+  document.body.classList.remove('sem-cursor');
+  clearTimeout(present.cursorTimer);
+  present.cursorTimer = setTimeout(() => present.on && document.body.classList.add('sem-cursor'), CURSOR_MS);
+}
+window.addEventListener('pointermove', wakeCursor);
 function refreshPresentUI() {
   sui.present.disabled = !screens.length;
 }
@@ -2134,7 +2163,10 @@ window.addEventListener('drop', (e) => {
 let downAt = null;
 canvas.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
 canvas.addEventListener('pointerup', (e) => {
-  if (present.on) return; // na apresentação, cliques não selecionam modelos
+  if (present.on) { // na apresentação, clique avança o slide (não seleciona modelos)
+    if (e.button === 0 && downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) <= 4) step(1);
+    return;
+  }
   if (gizmoUsed) { gizmoUsed = false; return; }
   if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return;
   if (telaPick.active) { pickScreenAt(e.clientX, e.clientY); return; }
@@ -2152,9 +2184,14 @@ window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
   const k = e.key.toLowerCase();
   if (present.on) { // na apresentação, só trocar slide e sair
+    // Passadores de slide USB mandam PageDown/PageUp.
+    const NEXT = ['arrowright', 'arrowdown', 'pagedown', ' ', 'enter'];
+    const PREV = ['arrowleft', 'arrowup', 'pageup', 'backspace'];
     if (k === 'escape') endPresentation();
-    else if (k === 'arrowright') { e.preventDefault(); step(1); }
-    else if (k === 'arrowleft') { e.preventDefault(); step(-1); }
+    else if (NEXT.includes(k)) { e.preventDefault(); step(1); }
+    else if (PREV.includes(k)) { e.preventDefault(); step(-1); }
+    else if (k === 'home') { e.preventDefault(); goTo(0); }
+    else if (k === 'end') { e.preventDefault(); goTo(slides.length - 1); }
     return;
   }
   if (k === 'w') setMode('translate');
