@@ -57,14 +57,19 @@ Se a detecção errar (por exemplo, com o modelo virado de costas):
   numérica (`1.png`, `2.png`, … `10.png`). A pasta fica fora do git (`.gitignore`):
   crie-a localmente com as suas imagens. Também dá para adicionar imagens pelo botão
   **+ Imagens** do rodapé ou arrastando-as para a página.
-- Os controles ficam no **rodapé** da tela: ⏴ ⏵ (ou as setas `←` `→` do teclado) para
-  trocar de slide, **Preencher a tela** (por padrão a imagem aparece inteira, com faixas
-  pretas nas laterais) e **Restaurar tela**. A troca é manual; não há passagem automática.
+- A apresentação **não começa sozinha**: até você clicar em **▶ Iniciar** no rodapé, as
+  telas do monitor e do notebook mostram a imagem original. **▶ Iniciar** começa pelo
+  1º slide; com a apresentação rodando, o mesmo botão vira **■ Encerrar**, que volta a
+  imagem original das telas. Clicar numa miniatura também inicia, a partir daquele slide.
+- Com a apresentação iniciada, ⏴ ⏵ (ou as setas `←` `→` do teclado) trocam de slide; antes
+  disso, as setas não fazem nada. **Preencher a tela** faz a imagem cobrir a tela inteira
+  (por padrão ela aparece inteira, com faixas pretas nas laterais). A troca é manual; não
+  há passagem automática.
 - Nas miniaturas do rodapé: clique para exibir, arraste para reordenar e use **×** para remover.
 - Com o notebook na cena, o seletor **Notebook** do rodapé define o que a tela dele mostra:
   **Acompanhar o monitor** (mesmo slide), **Parado no 1º slide** ou **Tela original**
   (a imagem de fábrica do notebook). A escolha fica salva no navegador.
-- O botão **–** do rodapé minimiza os controles, deixando só as setas ⏴ ⏵.
+- O botão **–** do rodapé minimiza os controles, deixando só **▶ Iniciar**/**■ Encerrar** e as setas ⏴ ⏵.
 
 A listagem da pasta `slides/` funciona com `python3 -m http.server`. Em servidores que não
 listam pastas (como o GitHub Pages), crie `slides/slides.json` com os nomes dos arquivos:

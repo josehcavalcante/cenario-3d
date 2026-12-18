@@ -1110,7 +1110,7 @@ try {
 const sui = {
   status: $('telaStatus'), prev: $('slideAnt'), next: $('slideProx'),
   count: $('slideCont'), cover: $('slidePreencher'),
-  file: $('slideArquivo'), list: $('slideLista'), restore: $('slideRestaurar'),
+  file: $('slideArquivo'), list: $('slideLista'), start: $('slideIniciar'),
   nbWrap: $('notebookModoWrap'), nbMode: $('notebookModo'),
   pick: $('telaEscolher'), edgesBtn: $('telaBordasBtn'), edges: $('telaBordas'), edgesTarget: $('bordasAlvo'),
   edgeInputs: { top: $('bTopo'), bottom: $('bBase'), left: $('bEsq'), right: $('bDir') }, edgesAuto: $('bordasAuto'),
@@ -1594,7 +1594,6 @@ function setupScreens(root) {
       msg = 'tela não encontrada; use "Escolher tela" e clique nela';
     }
   }
-  if (slides.length && screens.length && show.index < 0) show.index = 0;
   updateScreens();
   return msg;
 }
@@ -1622,7 +1621,6 @@ function pickScreenAt(clientX, clientY) {
   removeScreens(root);
   const s = addGenericScreen(root, region, rc.ray.direction.clone(), null);
   saveTela(s);
-  if (slides.length && show.index < 0) show.index = 0;
   updateScreens(true);
   status(`Tela de ${root.name} definida (${s.how === 'textura' ? 'na textura do modelo' : 'camada sobre a superfície'}). Ajuste as bordas se precisar.`);
 }
@@ -1719,11 +1717,17 @@ function paint(s, slide) {
   if (!s.active) activateScreen(s);
 }
 
+// A apresentação só começa com um clique (▶ Iniciar ou numa miniatura); até lá,
+// show.index fica em -1 e as telas mostram a imagem original.
 function goTo(i) {
   const n = slides.length;
   if (!n) return;
   show.index = ((i % n) + n) % n;
   updateScreens();
+}
+function step(delta) {
+  if (show.index < 0) return; // setas não iniciam a apresentação
+  goTo(show.index + delta);
 }
 function restoreAllScreens() {
   show.index = -1;
@@ -1740,7 +1744,6 @@ async function addSlideFiles(files) {
     try { slides.push(await slideFromBlob(f, f.name)); } catch (err) { console.warn('Imagem ignorada', f.name, err); }
   }
   if (list.length) {
-    if (show.index < 0) goTo(0);
     refreshSlideUI();
     status(`${list.length} imagem(ns) adicionada(s) aos slides.`);
   }
@@ -1771,7 +1774,6 @@ async function loadSlidesFolder() {
       if (r.ok) slides.push(await slideFromBlob(await r.blob(), n));
     } catch (err) { console.warn('Slide ignorado', n, err); }
   }
-  if (slides.length && screens.length && show.index < 0) goTo(0);
   refreshSlideUI();
 }
 
@@ -1781,11 +1783,16 @@ function refreshSlideUI() {
   sui.status.textContent = !screens.length
     ? 'Carregue um monitor ou notebook para mostrar slides na tela.'
     : !n ? 'Tela pronta. Adicione imagens para os slides.'
-    : show.index < 0 ? 'Tela original. Clique num slide para voltar a exibir.'
+    : show.index < 0 ? 'Apresentação não iniciada: as telas mostram a imagem original. Clique em ▶ Iniciar.'
     : `Exibindo "${slides[show.index].name}".`;
   sui.count.textContent = n ? `${show.index + 1 > 0 ? show.index + 1 : '–'} / ${n}` : '';
-  for (const b of [sui.prev, sui.next]) b.disabled = n < 1;
-  sui.restore.disabled = !screens.some((s) => s.active);
+  const running = show.index >= 0;
+  for (const b of [sui.prev, sui.next]) b.disabled = !running;
+  sui.start.textContent = running ? '■ Encerrar' : '▶ Iniciar';
+  sui.start.title = running ? 'Encerrar a apresentação e voltar a imagem original das telas'
+    : 'Iniciar a apresentação a partir do 1º slide';
+  sui.start.classList.toggle('primario', !running);
+  sui.start.disabled = !running && (!n || !screens.length);
   sui.nbWrap.hidden = !screens.some((s) => s.kind === 'notebook');
   sui.nbMode.value = show.notebook;
   if (telaPick.active) sui.status.textContent = 'Clique na tela de um monitor ou notebook na cena (Esc cancela).';
@@ -1834,8 +1841,9 @@ function removeSlide(i) {
   updateScreens();
 }
 
-sui.prev.onclick = () => goTo(show.index - 1);
-sui.next.onclick = () => goTo(show.index + 1);
+sui.prev.onclick = () => step(-1);
+sui.next.onclick = () => step(1);
+sui.start.onclick = () => (show.index < 0 ? goTo(0) : restoreAllScreens());
 sui.cover.addEventListener('change', () => {
   show.cover = sui.cover.checked;
   updateScreens(true);
@@ -1846,7 +1854,6 @@ sui.nbMode.addEventListener('change', () => {
   updateScreens();
 });
 sui.file.addEventListener('change', () => { addSlideFiles(sui.file.files); sui.file.value = ''; });
-sui.restore.onclick = restoreAllScreens;
 
 // Bordas da área útil (telas genéricas): % de cada lado, vistos de frente.
 const adjustable = () => screens.filter((s) => s.how !== 'perfil');
@@ -1957,8 +1964,8 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'r') setMode('scale');
   else if (k === 'escape') { if (telaPick.active) setPickMode(false); else select(null); }
   else if (k === 'delete' || k === 'backspace') removeSelected();
-  else if (k === 'arrowright' && slides.length) { e.preventDefault(); goTo(show.index + 1); }
-  else if (k === 'arrowleft' && slides.length) { e.preventDefault(); goTo(show.index - 1); }
+  else if (k === 'arrowright' && show.index >= 0) { e.preventDefault(); step(1); }
+  else if (k === 'arrowleft' && show.index >= 0) { e.preventDefault(); step(-1); }
 });
 
 // ---------------------------------------------------------------- loop
