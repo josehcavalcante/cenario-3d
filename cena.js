@@ -891,7 +891,7 @@ const tc = new TransformControls(camera, canvas);
 tc.setSize(0.8);
 overlay.add(tc);
 let gizmoUsed = false;
-tc.addEventListener('dragging-changed', (e) => { orbit.enabled = !e.value; });
+tc.addEventListener('dragging-changed', (e) => { orbit.enabled = !e.value && !focus.screen && !fly; });
 tc.addEventListener('mouseDown', () => { gizmoUsed = true; });
 tc.addEventListener('objectChange', () => { updatePanel(); invalidateShadows(); });
 tc.addEventListener('change', invalidate);
@@ -1102,6 +1102,9 @@ const slides = [];    // { name, bitmap, url }
 // notebook: 'acompanhar' (mesmo slide do monitor), 'inicial' (parado no 1º slide)
 // ou 'original' (imagem original da tela do notebook).
 const show = { index: -1, cover: false, notebook: 'acompanhar' };
+// Foco da câmera numa tela: guarda a câmera de antes para voltar a ela.
+const focus = { screen: null, saved: null };
+let fly = null; // voo da câmera em andamento
 try {
   const salvo = localStorage.getItem('cenario3d.notebookModo');
   if (['acompanhar', 'inicial', 'original'].includes(salvo)) show.notebook = salvo;
@@ -1112,7 +1115,7 @@ const sui = {
   count: $('slideCont'), cover: $('slidePreencher'),
   file: $('slideArquivo'), list: $('slideLista'), start: $('slideIniciar'),
   nbWrap: $('notebookModoWrap'), nbMode: $('notebookModo'),
-  pick: $('telaEscolher'), edgesBtn: $('telaBordasBtn'), edges: $('telaBordas'), edgesTarget: $('bordasAlvo'),
+  focus: $('telaFocar'), pick: $('telaEscolher'), edgesBtn: $('telaBordasBtn'), edges: $('telaBordas'), edgesTarget: $('bordasAlvo'),
   edgeInputs: { top: $('bTopo'), bottom: $('bBase'), left: $('bEsq'), right: $('bDir') }, edgesAuto: $('bordasAuto'),
 };
 
@@ -1552,7 +1555,11 @@ function addGenericScreen(root, region, viewDir, insets) {
     };
     s.insets = insets || { ...NO_INSETS };
   }
-  Object.assign(s, { region: { meshIndex: meshesOf(root).indexOf(region.mesh), face: region.seed }, active: false, shown: null });
+  Object.assign(s, {
+    region: { meshIndex: meshesOf(root).indexOf(region.mesh), face: region.seed },
+    viewDir: viewDir?.clone().normalize() ?? null, // direção do observador para a tela
+    active: false, shown: null,
+  });
   applyInsets(s);
   screens.push(s);
   return s;
@@ -1647,6 +1654,7 @@ function removeScreens(root) {
   for (let i = screens.length - 1; i >= 0; i--) {
     const s = screens[i];
     if (s.root !== root) continue;
+    if (focus.screen === s) endFocus({ instant: true });
     restoreScreen(s);
     s.tex.dispose();
     if (s.overlay) {
@@ -1798,6 +1806,7 @@ function refreshSlideUI() {
   if (telaPick.active) sui.status.textContent = 'Clique na tela de um monitor ou notebook na cena (Esc cancela).';
   sui.pick.disabled = !placed.length;
   refreshEdgesUI();
+  refreshFocusUI();
 
   sui.list.textContent = '';
   slides.forEach((s, i) => {
@@ -1901,6 +1910,147 @@ sui.edgesAuto.onclick = () => {
   setInsets(s, s.base ? guessInsets(s.base, s.rect, s.orient) : { ...NO_INSETS });
 };
 sui.pick.onclick = () => setPickMode(!telaPick.active);
+
+// ---- foco na tela ----------------------------------------------------------------
+// Tela usada no foco: a do lugar Monitor; sem ela, outro monitor; sem monitor, o notebook.
+function focusTarget() {
+  return screens.find((s) => s.root.userData.slot === 'monitor')
+    ?? screens.find((s) => s.kind === 'monitor') ?? screens[0] ?? null;
+}
+
+// Triângulos da superfície da tela, em coordenadas do mundo.
+function screenTriangles(s) {
+  const tris = [];
+  const push = (mesh, a, b, c) => {
+    const p = mesh.geometry.attributes.position;
+    tris.push([a, b, c].map((i) => new V3().fromBufferAttribute(p, i).applyMatrix4(mesh.matrixWorld)));
+  };
+  if (s.region) { // telas genéricas: a região detectada ou escolhida
+    const mesh = meshesOf(s.root)[s.region.meshIndex];
+    const region = mesh && growRegion(mesh, s.region.face);
+    if (!region) return tris;
+    mesh.updateMatrixWorld(true);
+    const T = topology(mesh);
+    for (const t of region.tris) push(mesh, T.tv[3 * t], T.tv[3 * t + 1], T.tv[3 * t + 2]);
+    return tris;
+  }
+  // Modelos conhecidos: as faces que usam o material da tela.
+  s.root.updateMatrixWorld(true);
+  s.root.traverse((o) => {
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    if (!mats.includes(s.mat)) return;
+    const g = o.geometry, idx = g.index;
+    const count = idx ? idx.count : g.attributes.position.count;
+    const vi = idx ? (k) => idx.getX(k) : (k) => k;
+    const groups = Array.isArray(o.material) && g.groups.length
+      ? g.groups.filter((gr) => mats[gr.materialIndex] === s.mat) : [{ start: 0, count }];
+    for (const gr of groups) {
+      for (let k = gr.start; k + 2 < gr.start + gr.count; k += 3) push(o, vi(k), vi(k + 1), vi(k + 2));
+    }
+  });
+  return tris;
+}
+
+// Posição e alvo da câmera para a tela inteira caber na janela, vista de frente,
+// com uma pequena folga (aparece um pouco da moldura).
+const FOCUS_MARGIN = 1.06;
+function framingFor(s) {
+  const tris = screenTriangles(s);
+  if (!tris.length) return null;
+  // Normal média (ponderada pela área): na tela curva, aponta para o meio dela.
+  const N = new V3(), e1 = new V3(), e2 = new V3();
+  for (const [a, b, c] of tris) N.add(e1.subVectors(b, a).cross(e2.subVectors(c, a)));
+  if (N.lengthSq() < 1e-12) return null;
+  N.normalize();
+  // Sentido: para o observador (ao contrário da direção em que a tela foi vista).
+  const rotY = SLOTS[s.root.userData.slot]?.rotY ?? s.root.rotation.y;
+  const toViewer = s.viewDir ? s.viewDir.clone().negate() : new V3(Math.sin(rotY), 0, Math.cos(rotY));
+  if (Math.abs(N.dot(toViewer)) < 0.2) toViewer.subVectors(camera.position, tris[0][0]);
+  if (N.dot(toViewer) < 0) N.negate();
+
+  let V = new V3(0, 1, 0).addScaledVector(N, -N.y);
+  if (V.lengthSq() < 1e-4) V = new V3(0, 0, -1).addScaledVector(N, -N.z); // tela deitada
+  V.normalize();
+  const U = new V3().crossVectors(V, N).normalize();
+  let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity, n1 = -Infinity;
+  for (const t of tris) for (const p of t) {
+    const u = p.dot(U), v = p.dot(V), n = p.dot(N);
+    u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); n1 = Math.max(n1, n);
+  }
+  // Telas genéricas: tira a moldura estimada (bordas), para enquadrar a área útil.
+  const ins = s.region ? s.insets : NO_INSETS;
+  const w = u1 - u0, h = v1 - v0;
+  u0 += (ins.left || 0) * w; u1 -= (ins.right || 0) * w;
+  v0 += (ins.bottom || 0) * h; v1 -= (ins.top || 0) * h;
+
+  const halfW = ((u1 - u0) / 2) * FOCUS_MARGIN, halfH = ((v1 - v0) / 2) * FOCUS_MARGIN;
+  const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+  const dist = Math.max(halfH / tan, halfW / (tan * camera.aspect));
+  // Centro no plano mais à frente da tela (as pontas, na tela curva).
+  const target = new V3().addScaledVector(U, (u0 + u1) / 2).addScaledVector(V, (v0 + v1) / 2).addScaledVector(N, n1);
+  return { position: target.clone().addScaledVector(N, dist), target };
+}
+
+const FLY_MS = 600;
+function flyTo(position, target, done) {
+  fly = {
+    p0: camera.position.clone(), t0: orbit.target.clone(), p1: position.clone(), t1: target.clone(),
+    start: performance.now(), done,
+  };
+  orbit.enabled = false;
+  dirty = true;
+}
+function stepFly(now) {
+  const k = Math.min(1, (now - fly.start) / FLY_MS);
+  const e = k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2; // ease-in-out
+  camera.position.lerpVectors(fly.p0, fly.p1, e);
+  orbit.target.lerpVectors(fly.t0, fly.t1, e);
+  camera.lookAt(orbit.target);
+  dirty = true;
+  if (k < 1) return;
+  const { done } = fly;
+  fly = null;
+  done?.();
+}
+
+function startFocus() {
+  const s = focusTarget();
+  if (!s) { status('Carregue um monitor ou notebook para focar a tela.'); return; }
+  const f = framingFor(s);
+  if (!f) { status('Não deu para calcular o enquadramento dessa tela.'); return; }
+  if (!focus.screen) focus.saved = { position: camera.position.clone(), target: orbit.target.clone() };
+  focus.screen = s;
+  flyTo(f.position, f.target); // a órbita fica travada enquanto a tela estiver em foco
+  refreshFocusUI();
+}
+function endFocus({ instant = false } = {}) {
+  if (!focus.screen) return;
+  const { saved } = focus;
+  focus.screen = null;
+  focus.saved = null;
+  const release = () => { orbit.enabled = true; orbit.update(); };
+  if (instant || !saved) { fly = null; if (saved) { camera.position.copy(saved.position); orbit.target.copy(saved.target); } release(); }
+  else flyTo(saved.position, saved.target, release);
+  dirty = true;
+  refreshFocusUI();
+}
+// Janela mudou de tamanho: reenquadra na hora.
+function reframeFocus() {
+  if (!focus.screen || fly) return;
+  const f = framingFor(focus.screen);
+  if (!f) return;
+  camera.position.copy(f.position);
+  orbit.target.copy(f.target);
+  camera.lookAt(f.target);
+}
+function refreshFocusUI() {
+  sui.focus.textContent = focus.screen ? 'Voltar câmera' : 'Focar tela';
+  sui.focus.classList.toggle('ativo', !!focus.screen);
+  sui.focus.disabled = !focus.screen && !screens.length;
+}
+sui.focus.onclick = () => (focus.screen ? endFocus() : startFocus());
+
 loadSlidesFolder();
 
 // ---------------------------------------------------------------- eventos
@@ -1919,7 +2069,7 @@ $('modoR').onclick = () => setMode('rotate');
 $('modoS').onclick = () => setMode('scale');
 $('apoiar').onclick = () => selected && apoiar(selected);
 $('remover').onclick = removeSelected;
-$('camFoto').onclick = () => { camera.position.copy(CAM_POS); orbit.target.copy(CAM_TGT); orbit.update(); };
+$('camFoto').onclick = () => { endFocus({ instant: true }); camera.position.copy(CAM_POS); orbit.target.copy(CAM_TGT); orbit.update(); };
 $('exportGlb').onclick = exportGlb;
 $('exportJson').onclick = exportJson;
 
@@ -1976,6 +2126,7 @@ function resize() {
   composer.setSize(w, h);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  reframeFocus();
   dirty = true;
 }
 window.addEventListener('resize', resize);
@@ -1989,7 +2140,8 @@ function drawOverlay() {
   renderer.autoClear = true;
 }
 renderer.setAnimationLoop(() => {
-  orbit.update();
+  if (fly) stepFly(performance.now());
+  else if (!focus.screen) orbit.update(); // em foco, a câmera fica parada
   if (!dirty) return;
   dirty = false;
   if (shadowsDirty) { renderer.shadowMap.needsUpdate = true; shadowsDirty = false; }
@@ -1998,4 +2150,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Acesso pelo console do navegador, útil para depuração.
-window.cena = { scene, camera, orbit, renderer, SLOTS, placed, addModel, loader, composer, invalidate, invalidateShadows, screens, slides, show, goTo, growRegion, autoDetectRegion, pickScreenAt, setPickMode };
+window.cena = { scene, camera, orbit, renderer, SLOTS, placed, addModel, loader, composer, invalidate, invalidateShadows, screens, slides, show, goTo, growRegion, autoDetectRegion, pickScreenAt, setPickMode, focus, startFocus, endFocus, framingFor, isFlying: () => !!fly };
